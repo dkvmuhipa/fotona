@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% block title %}{{ gallery.title }} — Beli Foto Event · Fotona{% endblock %}
+
+{% block content %}
+<div x-data="publicEventApp()" x-init="init()" class="min-h-screen pb-28 bg-paper">
+  <!-- Event Header -->
+  <header class="bg-forest-900 bg-grid-dark text-white border-b border-white/10">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-7">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <a href="/explore" class="text-white/70 hover:text-white">← Explore Event</a>
+            <span class="text-white/30">·</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-limepop">{{ gallery.event_category }}</span>
+            <span class="text-white/70">{{ gallery.event_city }} · {{ gallery.event_date }}</span>
+          </div>
+          <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-2">{{ gallery.title }}</h1>
+          <p class="text-sm text-white/75 mt-1.5">
+            Dokumentasi oleh <strong class="text-white">{{ gallery.owner.studio_name }}</strong> ·
+            <strong class="text-limepop">{{ gallery.price_per_photo | idr }}/foto</strong>
+            {% if gallery.bundle_qty > 0 and gallery.bundle_price > 0 %}
+            · <span class="px-2 py-0.5 rounded-md bg-limepop/20 text-limepop font-semibold">Promo Bundle: {{ gallery.bundle_qty }} foto = {{ gallery.bundle_price | idr }}</span>
+            {% endif %}
+          </p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Filter Bar -->
+  <div class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-zinc-200/80">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <button @click="viewTab = 'all'" :class="viewTab === 'all' ? 'bg-forest-900 text-white' : 'bg-zinc-100 text-zinc-700'" class="px-3.5 py-1.5 rounded-full text-xs font-bold">
+          Semua (<span x-text="photos.length"></span>)
+        </button>
+        <button @click="viewTab = 'cart'" :class="viewTab === 'cart' ? 'bg-forest-900 text-limepop' : 'bg-zinc-100 text-zinc-700'" class="px-3.5 py-1.5 rounded-full text-xs font-bold">
+          Keranjang (<span x-text="cartCount"></span>)
+        </button>
+        {% if subfolders|length > 1 %}
+        <select x-model="activeFolder" class="px-3 py-1.5 rounded-full border border-zinc-200 bg-white text-xs font-semibold text-zinc-700">
+          <option value="ALL">Semua sesi/folder</option>
+          {% for sf in subfolders %}
+          <option value="{{ sf }}">{{ sf }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      <div class="flex items-center gap-2">
+        <input type="text" x-model="searchQuery" placeholder="Cari nama file..." class="w-40 sm:w-52 px-3 py-1.5 rounded-full border border-zinc-200 text-xs focus:border-forest-900 outline-none" />
+        <button @click="largeGrid = !largeGrid" class="px-3 py-1.5 rounded-full border border-zinc-200 text-xs font-semibold text-zinc-700" x-text="largeGrid ? 'Grid kecil' : 'Grid besar'"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Photo Grid -->
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
+    <div :class="largeGrid ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5'" class="grid">
+      <template x-for="photo in filteredPhotos" :key="photo.id">
+        <div :class="photo.selected ? 'ring-2 ring-forest-900 bg-white shadow-md' : 'bg-white border border-zinc-200/80'" class="rounded-2xl overflow-hidden transition flex flex-col">
+          <div class="relative group bg-zinc-900 aspect-[4/5] overflow-hidden cursor-pointer" @click="lightboxPhoto = photo">
+            <img :src="photo.thumb" :alt="photo.filename" loading="lazy" oncontextmenu="return false;" class="w-full h-full object-cover no-select-img group-hover:scale-[1.02] transition duration-300" />
+            <button
+              type="button"
+              @click.stop="toggleCart(photo)"
+              :class="photo.selected ? 'bg-limepop text-forest-950 border-limepop' : 'bg-black/50 text-white border-white/70 hover:bg-black/75'"
+              class="absolute top-3 right-3 px-3 h-8 rounded-full border text-xs font-extrabold flex items-center justify-center transition"
+            >
+              <span x-text="photo.selected ? '✓ Di Keranjang' : '+ Beli'"></span>
+            </button>
+            <span class="absolute top-3 left-3 px-2 py-0.5 rounded-md bg-black/55 text-white text-[10px] font-semibold" x-text="photo.subfolder"></span>
+          </div>
+          <div class="p-3 flex items-center justify-between gap-2">
+            <div class="font-mono text-xs font-bold text-zinc-900 truncate" x-text="photo.filename"></div>
+            <span class="text-xs font-extrabold text-forest-800 shrink-0">{{ gallery.price_per_photo | idr }}</span>
+          </div>
+        </div>
+      </template>
+    </div>
+  </main>
+
+  <!-- Floating Cart Checkout Bar -->
+  <div class="fixed bottom-0 inset-x-0 z-30 bg-forest-950 text-white border-t border-white/10 px-4 py-3.5 shadow-2xl">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-extrabold text-limepop" x-text="formatIdr(pricing.total)"></span>
+          <span x-show="pricing.discount > 0" x-cloak class="text-xs line-through text-white/45" x-text="formatIdr(pricing.subtotal)"></span>
+          <span x-show="pricing.discount > 0" x-cloak class="px-2 py-0.5 rounded-full bg-limepop/20 text-limepop text-[11px] font-bold">
+            Hemat <span x-text="formatIdr(pricing.discount)"></span>!
+          </span>
+        </div>
+        <div class="text-xs text-white/70" x-text="cartCount > 0 ? cartCount + ' foto di keranjang · Unduh file asli tanpa watermark setelah bayar' : 'Pilih foto favoritmu untuk masuk keranjang'"></div>
+      </div>
+
+      <button
+        type="button"
+        @click="checkoutOpen = true"
+        :disabled="cartCount === 0"
+        class="px-6 py-2.5 rounded-full bg-limepop disabled:bg-white/15 text-forest-950 disabled:text-white/40 font-extrabold text-xs sm:text-sm hover:brightness-95 transition"
+      >
+        Checkout (<span x-text="cartCount"></span>) →
+      </button>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div x-show="lightboxPhoto" x-cloak @keydown.escape.window="lightboxPhoto = null" class="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" @click.self="lightboxPhoto = null">
+    <template x-if="lightboxPhoto">
+      <div class="max-w-4xl w-full flex flex-col items-center gap-4">
+        <div class="w-full flex items-center justify-between text-white text-sm">
+          <span class="font-mono font-bold" x-text="lightboxPhoto.filename"></span>
+          <button @click="lightboxPhoto = null" class="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Tutup ✕</button>
+        </div>
+        <img :src="lightboxPhoto.full" oncontextmenu="return false;" class="max-h-[75vh] rounded-2xl object-contain no-select-img" />
+        <button @click="toggleCart(lightboxPhoto)" :class="lightboxPhoto.selected ? 'bg-limepop text-forest-950' : 'bg-white text-zinc-900'" class="px-6 py-2.5 rounded-full font-bold text-xs">
+          <span x-text="lightboxPhoto.selected ? '✓ Sudah di Keranjang (Klik untuk hapus)' : '+ Tambah ke Keranjang ({{ gallery.price_per_photo | idr }})'"></span>
+        </button>
+      </div>
+    </template>
+  </div>
+
+  <!-- Checkout Modal -->
+  <div x-show="checkoutOpen" x-cloak class="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" @click.self="checkoutOpen = false">
+    <div class="max-w-md w-full bg-white rounded-3xl p-6 shadow-2xl space-y-4">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-forest-700">Checkout Foto Event</div>
+        <h2 class="text-xl font-extrabold text-zinc-900 mt-0.5"><span x-text="cartCount"></span> Foto · <span x-text="formatIdr(pricing.total)"></span></h2>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-paper border border-zinc-200 text-xs space-y-1">
+        <div class="flex justify-between"><span>Subtotal (<span x-text="cartCount"></span> foto)</span><span x-text="formatIdr(pricing.subtotal)"></span></div>
+        <div x-show="pricing.discount > 0" class="flex justify-between text-emerald-700 font-bold"><span>Diskon Paket Bundle</span><span>-<span x-text="formatIdr(pricing.discount)"></span></span></div>
+        <div class="flex justify-between font-extrabold text-sm pt-1.5 border-t border-zinc-200"><span>Total Bayar</span><span x-text="formatIdr(pricing.total)"></span></div>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-zinc-600 mb-1">Nama Lengkap</label>
+          <input type="text" x-model="buyerName" placeholder="Misal: Aulia Rahman" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-zinc-600 mb-1">Nomor WhatsApp Aktif</label>
+          <input type="tel" x-model="buyerWhatsapp" placeholder="0812xxxxxxxx" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-zinc-600 mb-1">Email (Opsional)</label>
+          <input type="email" x-model="buyerEmail" placeholder="aulia@email.com" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+      </div>
+
+      <div x-show="errorMsg" class="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-medium" x-text="errorMsg"></div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" @click="checkoutOpen = false" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-zinc-600 hover:bg-zinc-100">Batal</button>
+        <button type="button" @click="submitCheckout()" :disabled="submitting" class="px-6 py-2.5 rounded-xl bg-forest-900 text-limepop text-xs font-bold hover:bg-forest-800">
+          <span x-text="submitting ? 'Memproses...' : 'Buat Pesanan & Bayar →'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function publicEventApp() {
+  return {
+    photos: {{ photos_json | safe }},
+    unitPrice: {{ gallery.price_per_photo }},
+    bundleQty: {{ gallery.bundle_qty }},
+    bundlePrice: {{ gallery.bundle_price }},
+    viewTab: 'all',
+    activeFolder: 'ALL',
+    searchQuery: '',
+    largeGrid: false,
+    lightboxPhoto: null,
+    checkoutOpen: false,
+    buyerName: '',
+    buyerWhatsapp: '',
+    buyerEmail: '',
+    submitting: false,
+    errorMsg: '',
+
+    init() {},
+    get cartItems() { return this.photos.filter(p => p.selected); },
+    get cartCount() { return this.cartItems.length; },
+    get pricing() {
+      const n = this.cartCount;
+      const subtotal = n * this.unitPrice;
+      let total = subtotal;
+      if (this.bundleQty > 0 && this.bundlePrice > 0 && n >= this.bundleQty) {
+        const bundles = Math.floor(n / this.bundleQty);
+        const rem = n % this.bundleQty;
+        const bundled = bundles * this.bundlePrice + rem * this.unitPrice;
+        if (bundled < subtotal) total = bundled;
+      }
+      return { subtotal, discount: subtotal - total, total };
+    },
+    get filteredPhotos() {
+      const q = this.searchQuery.trim().toLowerCase();
+      return this.photos.filter(p => {
+        if (this.viewTab === 'cart' && !p.selected) return false;
+        if (this.activeFolder !== 'ALL' && p.subfolder !== this.activeFolder) return false;
+        if (q && !p.filename.toLowerCase().includes(q)) return false;
+        return true;
+      });
+    },
+    formatIdr(val) {
+      return 'Rp' + Number(val || 0).toLocaleString('id-ID');
+    },
+    toggleCart(photo) {
+      photo.selected = !photo.selected;
+    },
+    async submitCheckout() {
+      this.errorMsg = '';
+      if (!this.buyerName.trim() || this.buyerWhatsapp.trim().length < 8) {
+        this.errorMsg = 'Mohon isi nama lengkap dan nomor WhatsApp aktif.';
+        return;
+      }
+      this.submitting = true;
+      try {
+        const res = await fetch('/api/g/{{ gallery.slug }}/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            photo_ids: this.cartItems.map(p => p.id),
+            buyer_name: this.buyerName.trim(),
+            buyer_whatsapp: this.buyerWhatsapp.trim(),
+            buyer_email: this.buyerEmail.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          this.errorMsg = data.detail || 'Gagal membuat pesanan.';
+        } else {
+          window.location.href = data.order_url;
+        }
+      } catch (e) {
+        this.errorMsg = 'Terjadi gangguan koneksi.';
+      } finally {
+        this.submitting = false;
+      }
+    },
+  };
+}
+</script>
+{% endblock %}

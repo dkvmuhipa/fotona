@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Editor · {{ gallery.title }} — Fotona{% endblock %}
+
+{% block content %}
+<header class="bg-forest-950 text-white border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="text-xs font-bold uppercase tracking-[0.2em] text-limepop">Halaman Editor · {{ gallery.owner.studio_name }}</div>
+      <h1 class="text-2xl sm:text-3xl font-extrabold mt-1">{{ gallery.title }}</h1>
+      <p class="text-xs sm:text-sm text-white/70 mt-1">
+        Klien: <strong class="text-white">{{ gallery.client_name }}</strong> ·
+        <strong class="text-limepop">{{ selected_items|length }} foto terpilih</strong>
+      </p>
+    </div>
+    <a href="/g/{{ gallery.slug }}" class="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold">
+      Lihat Galeri Klien ↗
+    </a>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8" x-data="{ tab: 'lr', copied: '' }">
+  {% if gallery.client_summary_note %}
+  <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-sm">
+    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-1">Catatan Umum Klien</div>
+    {{ gallery.client_summary_note }}
+  </div>
+  {% endif %}
+
+  <!-- Sortir File Master -->
+  <section class="bg-white rounded-3xl p-6 sm:p-7 border border-zinc-200/80 space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-forest-700">Sortir File Master</div>
+        <h2 class="text-xl font-extrabold text-zinc-900">Pisahkan RAW & JPG pilihan dalam hitungan detik</h2>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button @click="tab = 'lr'" :class="tab === 'lr' ? 'bg-forest-900 text-limepop' : 'bg-zinc-100 text-zinc-700'" class="px-3.5 py-1.5 rounded-xl text-xs font-bold">Lightroom Classic</button>
+        <button @click="tab = 'c1'" :class="tab === 'c1' ? 'bg-forest-900 text-limepop' : 'bg-zinc-100 text-zinc-700'" class="px-3.5 py-1.5 rounded-xl text-xs font-bold">Capture One</button>
+        <button @click="tab = 'bat'" :class="tab === 'bat' ? 'bg-forest-900 text-limepop' : 'bg-zinc-100 text-zinc-700'" class="px-3.5 py-1.5 rounded-xl text-xs font-bold">Skrip Windows (.bat)</button>
+        <button @click="tab = 'mac'" :class="tab === 'mac' ? 'bg-forest-900 text-limepop' : 'bg-zinc-100 text-zinc-700'" class="px-3.5 py-1.5 rounded-xl text-xs font-bold">Skrip macOS (.command)</button>
+      </div>
+    </div>
+
+    {% if not selected_items %}
+    <div class="p-8 rounded-2xl bg-paper text-center text-sm text-zinc-500">
+      Belum ada foto yang dipilih klien.
+    </div>
+    {% else %}
+
+    <!-- Lightroom -->
+    <div x-show="tab === 'lr'" class="space-y-3">
+      <p class="text-xs text-zinc-600">Di Lightroom Classic: tekan <strong>\</strong> → pilih <strong>Text → Filename → Contains</strong> → tempel daftar di bawah:</p>
+      <div class="bg-forest-950 text-limepop rounded-2xl p-4 font-mono text-xs break-all">{{ lr_space_query }}</div>
+      <div class="flex flex-wrap gap-2">
+        <button @click="navigator.clipboard.writeText('{{ lr_space_query }}'); copied='lr1'" class="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold">
+          <span x-text="copied === 'lr1' ? '✓ Tersalin' : 'Salin Query Spasi (Lightroom)'"></span>
+        </button>
+        <button @click="navigator.clipboard.writeText('{{ lr_or_query }}'); copied='lr2'" class="px-4 py-2 rounded-xl border border-zinc-300 text-xs font-bold hover:bg-zinc-50">
+          <span x-text="copied === 'lr2' ? '✓ Tersalin' : 'Salin Format OR'"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Capture One -->
+    <div x-show="tab === 'c1'" x-cloak class="space-y-3">
+      <p class="text-xs text-zinc-600">Di Capture One: buka menu <strong>Select → Select By → Filename List</strong>, lalu tempel teks berikut:</p>
+      <div class="bg-forest-950 text-limepop rounded-2xl p-4 font-mono text-xs break-all">{{ c1_query }}</div>
+      <button @click="navigator.clipboard.writeText('{{ c1_query }}'); copied='c1'" class="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold">
+        <span x-text="copied === 'c1' ? '✓ Tersalin' : 'Salin Daftar Capture One'"></span>
+      </button>
+    </div>
+
+    <!-- Windows .bat -->
+    <div x-show="tab === 'bat'" x-cloak class="space-y-3">
+      <p class="text-xs text-zinc-600">Letakkan file <code>.bat</code> di dalam folder master (berisi RAW/JPG), lalu klik dua kali. Semua file terpilih (termasuk RAW dengan nama sama) otomatis disalin ke folder <code>SELECTED</code>.</p>
+      <pre class="bg-forest-950 text-emerald-100 rounded-2xl p-4 font-mono text-[11px] max-h-48 overflow-auto">{{ bat_preview }}</pre>
+      <a href="/e/{{ gallery.editor_token }}/download/bat" class="inline-block px-5 py-2.5 rounded-xl bg-forest-900 text-limepop text-xs font-bold hover:bg-forest-800">
+        ⬇ Unduh Skrip Windows (.bat)
+      </a>
+    </div>
+
+    <!-- macOS / Linux .command -->
+    <div x-show="tab === 'mac'" x-cloak class="space-y-3">
+      <p class="text-xs text-zinc-600">Letakkan file <code>.command</code> di folder master pada macOS/Linux, jalankan, dan file master otomatis disalin ke folder <code>SELECTED</code>.</p>
+      <pre class="bg-forest-950 text-emerald-100 rounded-2xl p-4 font-mono text-[11px] max-h-48 overflow-auto">{{ unix_preview }}</pre>
+      <a href="/e/{{ gallery.editor_token }}/download/command" class="inline-block px-5 py-2.5 rounded-xl bg-forest-900 text-limepop text-xs font-bold hover:bg-forest-800">
+        ⬇ Unduh Skrip macOS/Linux (.command)
+      </a>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- Selected Photos List -->
+  <section class="space-y-4">
+    <h2 class="text-xl font-extrabold text-zinc-900">Daftar Foto Terpilih & Catatan Edit</h2>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {% for s in selected_items %}
+      <div class="bg-white rounded-2xl overflow-hidden border border-zinc-200/80 flex flex-col">
+        <img src="/media/preview/{{ s.photo.id }}?size=grid" alt="{{ s.photo.filename }}" class="w-full h-56 object-cover bg-zinc-900" />
+        <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono font-bold text-sm text-zinc-900 truncate">{{ s.photo.filename }}</span>
+              <span class="text-[11px] px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 font-semibold">{{ s.photo.subfolder }}</span>
+            </div>
+            <div class="text-[11px] text-zinc-500 mt-0.5">{{ s.photo.file_ext }} · {{ format_size(s.photo.file_size_bytes) }}</div>
+            {% if s.note %}
+            <div class="mt-2.5 p-2.5 rounded-xl bg-limepop/30 text-xs text-forest-950 font-medium">
+              ✎ {{ s.note }}
+            </div>
+            {% else %}
+            <div class="mt-2.5 text-xs text-zinc-400 italic">Tanpa catatan edit khusus</div>
+            {% endif %}
+          </div>
+          <a href="/e/{{ gallery.editor_token }}/original/{{ s.photo.id }}" target="_blank" class="w-full text-center py-2 rounded-xl bg-zinc-900 hover:bg-forest-900 text-white text-xs font-bold transition">
+            ⬇ Buka / Unduh File Asli (Tanpa Watermark)
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+{% endblock %}

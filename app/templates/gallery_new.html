@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Buat Galeri Baru — Fotona by Gellona{% endblock %}
+
+{% block content %}
+<header class="bg-forest-900 text-white border-b border-white/10">
+  <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <a href="/dashboard" class="text-sm font-semibold text-white/80 hover:text-white">← Kembali ke Dashboard</a>
+    <span class="font-extrabold text-base">Buat Galeri Baru</span>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-4 sm:px-6 py-8" x-data="{ visibility: 'private', source: 'demo', wmEnabled: true }">
+  {% if error %}
+  <div class="mb-6 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium">
+    ⚠ {{ error }}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/dashboard/new" class="space-y-6">
+    <!-- Mode Galeri: Privat vs Event Publik -->
+    <div class="bg-white rounded-3xl p-6 sm:p-7 border border-zinc-200/80 space-y-4">
+      <h2 class="font-extrabold text-lg text-zinc-900">0. Pilih Mode Galeri</h2>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <label @click="visibility = 'private'" :class="visibility === 'private' ? 'border-forest-900 bg-emerald-50/50 ring-2 ring-forest-900/15' : 'border-zinc-200'" class="cursor-pointer rounded-2xl border p-4 transition block">
+          <input type="radio" name="visibility" value="private" x-model="visibility" class="sr-only" />
+          <div class="font-bold text-sm text-zinc-900">🔒 Galeri Privat Klien</div>
+          <p class="text-xs text-zinc-600 mt-1">Untuk wedding, wisuda privat, & studio. Pakai PIN, kuota foto, catatan edit, & Sortir RAW editor.</p>
+        </label>
+
+        <label @click="visibility = 'public'; wmEnabled = true" :class="visibility === 'public' ? 'border-forest-900 bg-emerald-50/50 ring-2 ring-forest-900/15' : 'border-zinc-200'" class="cursor-pointer rounded-2xl border p-4 transition block">
+          <input type="radio" name="visibility" value="public" x-model="visibility" class="sr-only" />
+          <div class="font-bold text-sm text-zinc-900">🌍 Event Publik (Jual Foto Satuan)</div>
+          <p class="text-xs text-zinc-600 mt-1">Tampil di halaman Explore. Pengunjung beli foto satuan / paket bundle, unduh tanpa watermark setelah lunas.</p>
+        </label>
+      </div>
+
+      <div x-show="visibility === 'public'" x-cloak class="grid sm:grid-cols-3 gap-4 pt-2 border-t border-zinc-100">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Kategori Event</label>
+          <select name="event_category" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm bg-white">
+            {% for cat in categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Kota Event</label>
+          <input type="text" name="event_city" value="Palu" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Tanggal Event</label>
+          <input type="text" name="event_date" value="Desember 2026" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Harga per Foto (Rp)</label>
+          <input type="number" name="price_per_photo" value="15000" min="1000" step="1000" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Paket Bundle (Jumlah Foto)</label>
+          <input type="number" name="bundle_qty" value="5" min="0" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Harga Paket Bundle (Rp)</label>
+          <input type="number" name="bundle_price" value="60000" min="0" step="1000" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+      </div>
+    </div>
+    <!-- Sumber Foto -->
+    <div class="bg-white rounded-3xl p-6 sm:p-7 border border-zinc-200/80 space-y-4">
+      <h2 class="font-extrabold text-lg text-zinc-900">1. Sumber Foto</h2>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <label @click="source = 'demo'" :class="source === 'demo' ? 'border-forest-900 bg-emerald-50/50 ring-2 ring-forest-900/15' : 'border-zinc-200'" class="cursor-pointer rounded-2xl border p-4 transition block">
+          <input type="radio" name="source_type" value="demo" x-model="source" class="sr-only" />
+          <div class="font-bold text-sm text-zinc-900">⚡ Mode Demo Instan (12 Foto)</div>
+          <p class="text-xs text-zinc-600 mt-1">Langsung buat galeri berisi 12 foto editorial di 2 subfolder tanpa perlu Google API Key.</p>
+        </label>
+
+        <label @click="source = 'drive'" :class="source === 'drive' ? 'border-forest-900 bg-emerald-50/50 ring-2 ring-forest-900/15' : 'border-zinc-200'" class="cursor-pointer rounded-2xl border p-4 transition block">
+          <input type="radio" name="source_type" value="drive" x-model="source" class="sr-only" />
+          <div class="font-bold text-sm text-zinc-900">☁️ Sync Google Drive Folder</div>
+          <p class="text-xs text-zinc-600 mt-1">Tempel link folder Google Drive publik (JPG, CR2, CR3, ARW, NEF, DNG, RAF).</p>
+        </label>
+      </div>
+
+      <div x-show="source === 'drive'" x-cloak class="space-y-3 pt-2">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Link Folder Google Drive</label>
+          <input type="text" name="drive_url" placeholder="https://drive.google.com/drive/folders/1AbCdEf..." class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm font-mono" />
+          <p class="text-[11px] text-zinc-500 mt-1">Pastikan akses folder di Google Drive diatur ke <strong>"Siapa saja yang memiliki link"</strong>.</p>
+        </div>
+        {% if not has_drive_key %}
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Google Drive API Key (Opsional / jika belum di .env)</label>
+          <input type="text" name="drive_api_key_override" placeholder="AIzaSy..." class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm font-mono" />
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Detail Acara & Klien -->
+    <div class="bg-white rounded-3xl p-6 sm:p-7 border border-zinc-200/80 space-y-4">
+      <h2 class="font-extrabold text-lg text-zinc-900">2. Detail Galeri & Akses</h2>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Judul Acara / Sesi</label>
+          <input type="text" name="title" required placeholder="Misal: Prewedding Bali · Desember 2026" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Nama Klien</label>
+          <input type="text" name="client_name" required placeholder="Misal: Dika & Nadia" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Slug URL Kustom (Opsional)</label>
+          <input type="text" name="custom_slug" placeholder="dika-nadia-bali" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm font-mono" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">PIN Akses 4–6 Angka (Opsional)</label>
+          <input type="text" name="pin_code" maxlength="6" placeholder="Misal: 4821 (kosongkan jika tanpa PIN)" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm font-mono" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-4 pt-1">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Min. Pilih</label>
+          <input type="number" name="min_select" value="2" min="0" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Max. Pilih (0 = bebas)</label>
+          <input type="number" name="max_select" value="6" min="0" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Masa Aktif (Hari)</label>
+          <select name="active_days" class="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-sm bg-white">
+            <option value="3">3 Hari</option>
+            <option value="7">7 Hari</option>
+            <option value="14" selected>14 Hari</option>
+            <option value="30">30 Hari</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Watermark Otomatis -->
+    <div class="bg-white rounded-3xl p-6 sm:p-7 border border-zinc-200/80 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-extrabold text-lg text-zinc-900">3. Watermark Otomatis (Server-Side)</h2>
+          <p class="text-xs text-zinc-500 mt-0.5">Dibakar langsung ke file preview oleh Python Pillow sebelum dikirim ke browser klien.</p>
+        </div>
+        <label class="inline-flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" name="watermark_enabled" x-model="wmEnabled" checked class="w-5 h-5 rounded accent-forest-900" />
+          <span class="text-sm font-bold text-zinc-800">Aktif</span>
+        </label>
+      </div>
+
+      <div x-show="wmEnabled" class="grid sm:grid-cols-2 gap-4 pt-1">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Teks Watermark</label>
+          <input type="text" name="watermark_text" value="{{ user.default_watermark }}" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm font-mono" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1">Gaya Watermark</label>
+          <select name="watermark_style" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 text-sm bg-white">
+            <option value="diagonal" selected>Diagonal Grid (Paling aman dari crop)</option>
+            <option value="center">Center Badge (Tegas di tengah)</option>
+            <option value="bottom">Bottom Signature (Minimalis pojok kanan)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-end gap-3">
+      <a href="/dashboard" class="px-5 py-3 rounded-xl text-sm font-semibold text-zinc-600 hover:bg-zinc-200/60">Batal</a>
+      <button type="submit" class="px-7 py-3 rounded-xl bg-forest-900 hover:bg-forest-800 text-limepop font-bold text-sm shadow-lg transition">
+        Buat & Terbitkan Galeri →
+      </button>
+    </div>
+  </form>
+</main>
+{% endblock %}

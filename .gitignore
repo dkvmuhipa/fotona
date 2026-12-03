@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+fotona.db
+.env
+app/storage/cache/
+app/storage/demo/

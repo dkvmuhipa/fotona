@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- Header -->
+<header class="sticky top-0 z-40 bg-forest-900/95 backdrop-blur border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5 text-white group">
+      <span class="w-8 h-8 rounded-xl bg-limepop text-forest-950 font-extrabold flex items-center justify-center text-sm tracking-tight">F</span>
+      <div class="leading-none">
+        <span class="font-extrabold text-lg tracking-tight">Fotona</span>
+        <span class="block text-[10px] uppercase tracking-[0.2em] text-white/60">by Gellona</span>
+      </div>
+    </a>
+
+    <nav class="hidden md:flex items-center gap-7 text-sm text-white/80 font-medium">
+      <a href="/explore" class="text-limepop font-bold hover:brightness-110 transition">Explore Event</a>
+      <a href="#cara-kerja" class="hover:text-white transition">Cara kerja</a>
+      <a href="#fitur" class="hover:text-white transition">Fitur</a>
+      <a href="/g/demo-wisuda" class="hover:text-limepop transition">Demo Galeri</a>
+      {% if demo_gallery %}
+      <a href="/e/{{ demo_gallery.editor_token }}" class="hover:text-limepop transition">Demo Editor</a>
+      {% endif %}
+    </nav>
+
+    <div class="flex items-center gap-3">
+      {% if user %}
+      <a href="/dashboard" class="px-4 py-2 rounded-full bg-limepop text-forest-950 text-sm font-bold hover:brightness-95 transition">
+        Dashboard
+      </a>
+      {% else %}
+      <a href="/login" class="text-sm font-medium text-white/85 hover:text-white px-3 py-2">Masuk</a>
+      <a href="/register" class="px-4 py-2 rounded-full bg-limepop text-forest-950 text-sm font-bold hover:brightness-95 transition">
+        Daftar gratis
+      </a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+<!-- Hero -->
+<section class="bg-forest-900 bg-grid-dark text-white relative overflow-hidden">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-24 lg:pt-24 lg:pb-28">
+    <div class="max-w-3xl">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-limepop mb-6">
+        <span class="w-2 h-2 rounded-full bg-limepop"></span>
+        Ekosistem seleksi foto & watermark otomatis · by Gellona
+      </div>
+      <h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.06]">
+        Klien pilih foto dari HP,<br />
+        <span class="text-limepop">kamu langsung edit.</span>
+      </h1>
+      <p class="mt-6 text-base sm:text-lg text-white/75 max-w-2xl leading-relaxed">
+        Tempel link Google Drive tanpa upload ulang. Preview klien otomatis dilindungi
+        <strong class="text-white">watermark server-side Python</strong>, lengkap dengan catatan edit per foto dan
+        <strong class="text-white">Sortir File Master</strong> untuk Lightroom, Capture One, hingga skrip RAW otomatis.
+      </p>
+
+      <div class="mt-9 flex flex-wrap items-center gap-3.5">
+        <a href="/explore" class="px-6 py-3.5 rounded-full bg-limepop text-forest-950 font-bold text-sm sm:text-base hover:brightness-95 transition shadow-lg shadow-black/20">
+          Explore Event Publik →
+        </a>
+        <a href="/g/demo-wisuda" class="px-6 py-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm sm:text-base transition">
+          Coba Galeri Privat
+        </a>
+        <a href="/register" class="px-5 py-3.5 rounded-full text-white/85 hover:text-limepop text-sm font-semibold transition">
+          Daftar Fotografer Gratis ↗
+        </a>
+      </div>
+
+      <div class="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm text-white/60">
+        <span>✓ Tanpa upload ulang (Google Drive Sync)</span>
+        <span>✓ Watermark anti Inspect Element</span>
+        <span>✓ Siap scale ke platform event</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Interactive 4-Step Walkthrough -->
+<section id="cara-kerja" class="py-20 bg-white border-b border-zinc-200/70" x-data="{ step: 1 }">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6">
+    <div class="max-w-2xl mb-12">
+      <p class="text-xs font-bold uppercase tracking-[0.2em] text-forest-700 mb-2">Cara kerja · 4 langkah</p>
+      <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-900">
+        Dari folder Drive sampai RAW siap edit, dalam satu alur rapi.
+      </h2>
+    </div>
+
+    <div class="grid lg:grid-cols-12 gap-8 items-start">
+      <div class="lg:col-span-5 space-y-3">
+        <button @click="step = 1" :class="step === 1 ? 'bg-forest-900 text-white border-forest-900 shadow-md' : 'bg-paper text-zinc-800 border-zinc-200 hover:border-forest-700/40'" class="w-full text-left p-5 rounded-2xl border transition">
+          <div class="text-xs font-bold uppercase tracking-wider opacity-70">01 · Hubungkan Drive</div>
+          <div class="font-bold text-base mt-1">Tempel link folder Google Drive</div>
+          <p class="text-sm mt-1 opacity-80">Subfolder, JPG, dan file RAW (CR2, CR3, ARW, NEF, DNG, RAF) langsung terindeks tanpa upload ulang.</p>
+        </button>
+
+        <button @click="step = 2" :class="step === 2 ? 'bg-forest-900 text-white border-forest-900 shadow-md' : 'bg-paper text-zinc-800 border-zinc-200 hover:border-forest-700/40'" class="w-full text-left p-5 rounded-2xl border transition">
+          <div class="text-xs font-bold uppercase tracking-wider opacity-70">02 · Lindungi & Kirim</div>
+          <div class="font-bold text-base mt-1">Watermark otomatis + PIN via WhatsApp</div>
+          <p class="text-sm mt-1 opacity-80">Atur kuota foto, PIN akses, dan teks watermark. Salin pesan WhatsApp siap kirim ke klien.</p>
+        </button>
+
+        <button @click="step = 3" :class="step === 3 ? 'bg-forest-900 text-white border-forest-900 shadow-md' : 'bg-paper text-zinc-800 border-zinc-200 hover:border-forest-700/40'" class="w-full text-left p-5 rounded-2xl border transition">
+          <div class="text-xs font-bold uppercase tracking-wider opacity-70">03 · Klien Kurasi</div>
+          <div class="font-bold text-base mt-1">Klien pilih & tulis catatan dari HP</div>
+          <p class="text-sm mt-1 opacity-80">Tanpa akun, tanpa install aplikasi. Preview sudah dibakar watermark dari server Python.</p>
+        </button>
+
+        <button @click="step = 4" :class="step === 4 ? 'bg-forest-900 text-white border-forest-900 shadow-md' : 'bg-paper text-zinc-800 border-zinc-200 hover:border-forest-700/40'" class="w-full text-left p-5 rounded-2xl border transition">
+          <div class="text-xs font-bold uppercase tracking-wider opacity-70">04 · Handoff Editor</div>
+          <div class="font-bold text-base mt-1">Link editor & Sortir File Master</div>
+          <p class="text-sm mt-1 opacity-80">Query Lightroom Classic, Capture One, plus skrip .bat & .command untuk salin RAW otomatis.</p>
+        </button>
+      </div>
+
+      <div class="lg:col-span-7 bg-forest-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-forest-800">
+        <div class="flex items-center gap-2 pb-4 mb-6 border-b border-white/10">
+          <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+          <span class="ml-3 text-xs text-white/50 font-mono" x-text="step === 1 ? 'fotona.id/dashboard/new' : step === 2 ? 'WhatsApp · Kirim Galeri' : step === 3 ? 'fotona.id/g/demo-wisuda' : 'fotona.id/e/editor-link'"></span>
+        </div>
+
+        <div x-show="step === 1" class="space-y-4">
+          <div class="text-xs uppercase tracking-widest text-limepop font-bold">Google Drive Sync</div>
+          <div class="bg-white/10 rounded-xl p-4 font-mono text-xs text-white/85 break-all">
+            https://drive.google.com/drive/folders/1AbC_FolderWisudaSultan...
+          </div>
+          <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="bg-white/5 rounded-xl p-3">
+              <div class="text-2xl font-extrabold text-limepop">133</div>
+              <div class="text-xs text-white/60">File terindeks</div>
+            </div>
+            <div class="bg-white/5 rounded-xl p-3">
+              <div class="text-2xl font-extrabold">2</div>
+              <div class="text-xs text-white/60">Subfolder</div>
+            </div>
+            <div class="bg-white/5 rounded-xl p-3">
+              <div class="text-2xl font-extrabold">0 MB</div>
+              <div class="text-xs text-white/60">Upload ulang</div>
+            </div>
+          </div>
+        </div>
+
+        <div x-show="step === 2" x-cloak class="space-y-4">
+          <div class="text-xs uppercase tracking-widest text-limepop font-bold">Template Pesan WhatsApp</div>
+          <div class="bg-emerald-950/80 border border-emerald-700/50 rounded-2xl p-5 text-sm leading-relaxed text-emerald-50 font-sans">
+            Halo Sultan 👋<br />
+            Foto <strong>Wisuda · 26 November 2026</strong> sudah siap dipilih di galeri Fotona:<br /><br />
+            🔗 fotona.id/g/demo-wisuda<br />
+            🔑 PIN akses: <strong>4821</strong><br />
+            📸 Kuota pilihan: <strong>2–6 foto</strong>
+          </div>
+        </div>
+
+        <div x-show="step === 3" x-cloak class="space-y-4">
+          <div class="text-xs uppercase tracking-widest text-limepop font-bold">Preview Klien Ber-Watermark Server</div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="rounded-xl overflow-hidden border border-limepop/60 relative">
+              <img src="/media/preview/1?size=grid" alt="Demo Watermark 1" class="w-full h-44 object-cover" />
+              <span class="absolute top-2 right-2 bg-limepop text-forest-950 text-[11px] font-bold px-2.5 py-0.5 rounded-full">✓ Terpilih</span>
+            </div>
+            <div class="rounded-xl overflow-hidden border border-white/15 relative">
+              <img src="/media/preview/7?size=grid" alt="Demo Watermark 2" class="w-full h-44 object-cover" />
+              <span class="absolute bottom-2 left-2 right-2 bg-black/70 text-[11px] text-white px-2.5 py-1 rounded-lg truncate">Catatan: tone hangat, crop kiri</span>
+            </div>
+          </div>
+        </div>
+
+        <div x-show="step === 4" x-cloak class="space-y-4">
+          <div class="text-xs uppercase tracking-widest text-limepop font-bold">Sortir File Master · Lightroom & Skrip RAW</div>
+          <div class="bg-black/40 rounded-xl p-4 font-mono text-xs text-limepop">
+            DSC_0001 OR DSC_0004 OR DSC_0007 OR DSC_0011
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <span class="px-3 py-1.5 rounded-lg bg-white/10">Lightroom Classic</span>
+            <span class="px-3 py-1.5 rounded-lg bg-white/10">Capture One</span>
+            <span class="px-3 py-1.5 rounded-lg bg-white/10">Windows .bat</span>
+            <span class="px-3 py-1.5 rounded-lg bg-white/10">macOS .command</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Core Features -->
+<section id="fitur" class="py-20 bg-paper">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6">
+    <div class="grid md:grid-cols-3 gap-6">
+      <div class="bg-white rounded-3xl p-7 border border-zinc-200/80">
+        <div class="w-11 h-11 rounded-2xl bg-forest-900 text-limepop flex items-center justify-center font-extrabold mb-5">01</div>
+        <h3 class="text-xl font-bold text-zinc-900">Watermark Server-Side</h3>
+        <p class="mt-2.5 text-sm text-zinc-600 leading-relaxed">
+          Watermark dibakar langsung ke piksel gambar oleh backend Python (Pillow) dengan pilihan gaya <em>diagonal grid</em>, <em>center</em>, atau <em>bottom signature</em>. Aman dari klik kanan maupun Inspect Element.
+        </p>
+      </div>
+
+      <div class="bg-white rounded-3xl p-7 border border-zinc-200/80">
+        <div class="w-11 h-11 rounded-2xl bg-forest-900 text-limepop flex items-center justify-center font-extrabold mb-5">02</div>
+        <h3 class="text-xl font-bold text-zinc-900">Zero-Upload Google Drive</h3>
+        <p class="mt-2.5 text-sm text-zinc-600 leading-relaxed">
+          Foto dan RAW tetap di Google Drive fotografer. Hemat biaya storage dan waktu upload, sambil tetap memberi pengalaman galeri yang eksklusif untuk klien.
+        </p>
+      </div>
+
+      <div class="bg-white rounded-3xl p-7 border border-zinc-200/80">
+        <div class="w-11 h-11 rounded-2xl bg-forest-900 text-limepop flex items-center justify-center font-extrabold mb-5">03</div>
+        <h3 class="text-xl font-bold text-zinc-900">Sortir File Master Otomatis</h3>
+        <p class="mt-2.5 text-sm text-zinc-600 leading-relaxed">
+          Editor tidak perlu mencocokkan nama file manual. Tinggal salin query Lightroom/Capture One atau jalankan skrip <code>.bat</code> / <code>.command</code> untuk memisahkan RAW ke folder <code>SELECTED</code>.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer class="bg-forest-950 text-white/70 py-12 border-t border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div>
+      <div class="text-white font-extrabold text-lg">Fotona <span class="text-limepop font-serif italic font-normal text-base">by Gellona</span></div>
+      <p class="text-xs text-white/50 mt-1">Satu ekosistem, beragam kemungkinan · Dibangun dengan Python FastAPI & Pillow.</p>
+    </div>
+    <div class="flex items-center gap-5 text-xs">
+      <a href="/g/demo-wisuda" class="hover:text-white">Demo Galeri</a>
+      <a href="/login" class="hover:text-white">Masuk Fotografer</a>
+      <a href="/register" class="hover:text-limepop">Daftar Gratis</a>
+    </div>
+  </div>
+</footer>
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Kelola {{ gallery.title }} — Fotona{% endblock %}
+
+{% block content %}
+<header class="bg-forest-900 text-white border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <a href="/dashboard" class="text-sm font-semibold text-white/80 hover:text-white">← Dashboard</a>
+    <div class="text-right">
+      <div class="font-bold text-sm sm:text-base">{{ gallery.title }}</div>
+      <div class="text-[11px] text-white/60">Klien: {{ gallery.client_name }}</div>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6" x-data="{ copied: '' }">
+  {% if msg %}
+  <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-medium">
+    ✓ {{ msg }}
+  </div>
+  {% endif %}
+
+  <!-- Top Actions: Client Link, WhatsApp, Editor Link -->
+  <div class="grid lg:grid-cols-3 gap-5">
+    <div class="bg-white rounded-3xl p-6 border border-zinc-200/80 space-y-3">
+      <div class="text-xs font-bold uppercase tracking-wider text-forest-700">1. Link Galeri Klien</div>
+      <div class="bg-paper rounded-xl p-3 font-mono text-xs text-zinc-700 break-all border border-zinc-200">{{ client_url }}</div>
+      {% if gallery.pin_code %}
+      <div class="text-xs text-zinc-600">PIN Akses: <strong class="font-mono text-zinc-900 bg-amber-100 px-2 py-0.5 rounded">{{ gallery.pin_code }}</strong></div>
+      {% endif %}
+      <div class="flex gap-2 pt-1">
+        <button @click="navigator.clipboard.writeText('{{ client_url }}'); copied='client'" class="flex-1 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold hover:bg-forest-900 transition">
+          <span x-text="copied === 'client' ? '✓ Tersalin' : 'Salin Link'"></span>
+        </button>
+        <a href="{{ client_url }}" target="_blank" class="px-3.5 py-2 rounded-xl border border-zinc-300 text-xs font-semibold hover:bg-zinc-50">Buka ↗</a>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-3xl p-6 border border-zinc-200/80 space-y-3">
+      <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">2. Kirim ke WhatsApp Klien</div>
+      <pre class="bg-emerald-50/70 rounded-xl p-3 text-[11px] text-emerald-950 whitespace-pre-wrap font-sans max-h-24 overflow-y-auto border border-emerald-200/70">{{ wa_message }}</pre>
+      <div class="flex gap-2 pt-1">
+        <a href="{{ wa_link }}" target="_blank" class="flex-1 text-center py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition">
+          Buka WhatsApp ↗
+        </a>
+        <button @click="navigator.clipboard.writeText($refs.waText.value); copied='wa'" class="px-3.5 py-2 rounded-xl border border-zinc-300 text-xs font-semibold hover:bg-zinc-50">
+          <span x-text="copied === 'wa' ? '✓' : 'Salin Teks'"></span>
+        </button>
+        <textarea x-ref="waText" class="hidden">{{ wa_message }}</textarea>
+      </div>
+    </div>
+
+    <div class="bg-forest-900 text-white rounded-3xl p-6 border border-forest-800 space-y-3">
+      <div class="text-xs font-bold uppercase tracking-wider text-limepop">3. Link Editor & Sortir RAW</div>
+      <div class="bg-white/10 rounded-xl p-3 font-mono text-xs text-white/90 break-all">{{ editor_url }}</div>
+      <p class="text-[11px] text-white/70">Berisi foto pilihan klien, catatan edit, unduh file asli, plus query Lightroom & skrip .bat/.command.</p>
+      <div class="flex gap-2 pt-1">
+        <button @click="navigator.clipboard.writeText('{{ editor_url }}'); copied='editor'" class="flex-1 py-2 rounded-xl bg-limepop text-forest-950 text-xs font-bold hover:brightness-95 transition">
+          <span x-text="copied === 'editor' ? '✓ Tersalin' : 'Salin Link Editor'"></span>
+        </button>
+        <a href="{{ editor_url }}" target="_blank" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold">Buka ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Selections & Settings -->
+  <div class="grid lg:grid-cols-12 gap-6 items-start">
+    <!-- Selected Photos by Client -->
+    <div class="lg:col-span-8 bg-white rounded-3xl p-6 border border-zinc-200/80 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-extrabold text-lg text-zinc-900">
+            Pilihan Klien ({{ gallery.selections|length }}{% if gallery.max_select > 0 %} / {{ gallery.max_select }}{% endif %})
+          </h2>
+          <p class="text-xs text-zinc-500">
+            Status:
+            {% if gallery.is_locked %}
+            <strong class="text-emerald-700">Terkunci (Sudah dikirim klien)</strong>
+            {% else %}
+            <strong class="text-amber-700">Terbuka (Klien masih bisa memilih)</strong>
+            {% endif %}
+          </p>
+        </div>
+        <form method="post" action="/dashboard/galleries/{{ gallery.id }}/toggle-lock">
+          <button class="px-4 py-2 rounded-xl border border-zinc-300 text-xs font-bold hover:bg-zinc-50">
+            {{ '🔓 Izinkan Klien Ubah Pilihan' if gallery.is_locked else '🔒 Kunci Galeri' }}
+          </button>
+        </form>
+      </div>
+
+      {% if gallery.client_summary_note %}
+      <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-950">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-1">Catatan Umum Klien</div>
+        {{ gallery.client_summary_note }}
+      </div>
+      {% endif %}
+
+      {% if not gallery.selections %}
+      <div class="py-12 text-center text-sm text-zinc-500 bg-paper rounded-2xl border border-dashed border-zinc-300">
+        Klien belum mengirimkan pilihan foto.
+      </div>
+      {% else %}
+      <div class="grid sm:grid-cols-2 gap-4">
+        {% for s in gallery.selections %}
+        <div class="flex gap-3.5 p-3 rounded-2xl bg-paper border border-zinc-200/80">
+          <img src="/media/preview/{{ s.photo.id }}?size=grid" alt="{{ s.photo.filename }}" class="w-20 h-20 rounded-xl object-cover shrink-0" />
+          <div class="min-w-0">
+            <div class="font-mono font-bold text-xs text-zinc-900 truncate">{{ s.photo.filename }}</div>
+            <div class="text-[11px] text-zinc-500">{{ s.photo.subfolder }} · {{ s.photo.file_ext }}</div>
+            {% if s.note %}
+            <p class="mt-1.5 text-xs text-forest-900 bg-limepop/30 px-2.5 py-1 rounded-lg">{{ s.note }}</p>
+            {% else %}
+            <p class="mt-1.5 text-[11px] text-zinc-400 italic">Tanpa catatan khusus</p>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Watermark & Access Live Settings -->
+    <div class="lg:col-span-4 space-y-4">
+      <div class="bg-white rounded-3xl p-6 border border-zinc-200/80">
+        <h3 class="font-bold text-base text-zinc-900">Pengaturan Watermark & PIN</h3>
+        <form method="post" action="/dashboard/galleries/{{ gallery.id }}/settings" class="mt-4 space-y-3.5">
+          <label class="flex items-center justify-between p-3 rounded-xl bg-paper border border-zinc-200 cursor-pointer">
+            <span class="text-xs font-bold text-zinc-800">Watermark Server-Side</span>
+            <input type="checkbox" name="watermark_enabled" {% if gallery.watermark_enabled %}checked{% endif %} class="w-4 h-4 accent-forest-900" />
+          </label>
+          <div>
+            <label class="block text-xs font-bold text-zinc-600 mb-1">Teks Watermark</label>
+            <input type="text" name="watermark_text" value="{{ gallery.watermark_text }}" class="w-full px-3.5 py-2 rounded-xl border border-zinc-300 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-600 mb-1">Gaya Watermark</label>
+            <select name="watermark_style" class="w-full px-3.5 py-2 rounded-xl border border-zinc-300 text-xs bg-white">
+              <option value="diagonal" {% if gallery.watermark_style == 'diagonal' %}selected{% endif %}>Diagonal Grid</option>
+              <option value="center" {% if gallery.watermark_style == 'center' %}selected{% endif %}>Center Badge</option>
+              <option value="bottom" {% if gallery.watermark_style == 'bottom' %}selected{% endif %}>Bottom Signature</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-zinc-600 mb-1">PIN Akses</label>
+              <input type="text" name="pin_code" value="{{ gallery.pin_code or '' }}" placeholder="Kosong = bebas" class="w-full px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-zinc-600 mb-1">Max. Pilih</label>
+              <input type="number" name="max_select" value="{{ gallery.max_select }}" min="0" class="w-full px-3 py-2 rounded-xl border border-zinc-300 text-xs" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-forest-900 text-limepop text-xs font-bold hover:bg-forest-800">
+            Simpan Perubahan
+          </button>
+        </form>
+      </div>
+
+      <form method="post" action="/dashboard/galleries/{{ gallery.id }}/delete" onsubmit="return confirm('Hapus galeri ini permanen?');">
+        <button class="w-full py-2.5 rounded-2xl border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 text-xs font-bold">
+          Hapus Galeri
+        </button>
+      </form>
+    </div>
+  </div>
+</main>
+{% endblock %}

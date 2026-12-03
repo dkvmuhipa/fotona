@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Explore Event — Fotona by Gellona{% endblock %}
+
+{% block content %}
+<header class="sticky top-0 z-40 bg-forest-900/95 backdrop-blur border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5 text-white">
+      <span class="w-8 h-8 rounded-xl bg-limepop text-forest-950 font-extrabold flex items-center justify-center text-sm">F</span>
+      <div class="leading-none">
+        <span class="font-extrabold text-lg tracking-tight">Fotona</span>
+        <span class="block text-[10px] uppercase tracking-[0.2em] text-white/60">Explore Event</span>
+      </div>
+    </a>
+    <div class="flex items-center gap-3">
+      <a href="/g/demo-wisuda" class="hidden sm:inline text-xs font-medium text-white/75 hover:text-white">Demo Galeri Privat</a>
+      {% if user %}
+      <a href="/dashboard" class="px-4 py-2 rounded-full bg-limepop text-forest-950 text-xs sm:text-sm font-bold">Dashboard</a>
+      {% else %}
+      <a href="/register" class="px-4 py-2 rounded-full bg-limepop text-forest-950 text-xs sm:text-sm font-bold">Jual Foto Event</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+<section class="bg-forest-900 bg-grid-dark text-white py-14">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6">
+    <div class="max-w-2xl">
+      <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-limepop text-xs font-bold mb-4">
+        ● Marketplace Foto Event · Zero-Upload Drive
+      </span>
+      <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
+        Temukan momenmu,<br /><span class="text-limepop">unduh tanpa watermark.</span>
+      </h1>
+      <p class="mt-3 text-sm sm:text-base text-white/75">
+        Cari event wisuda, lari, festival, atau konser. Pilih foto satuan atau hemat dengan paket bundle langsung dari HP.
+      </p>
+    </div>
+
+    <form method="get" action="/explore" class="mt-7 flex flex-col sm:flex-row gap-3 max-w-2xl">
+      <input type="hidden" name="category" value="{{ active_category }}" />
+      <input
+        type="text"
+        name="q"
+        value="{{ search_query }}"
+        placeholder="Cari nama event, kota (misal: Palu), atau studio..."
+        class="flex-1 px-5 py-3.5 rounded-2xl bg-white text-zinc-900 text-sm outline-none shadow-lg"
+      />
+      <button type="submit" class="px-6 py-3.5 rounded-2xl bg-limepop text-forest-950 font-bold text-sm hover:brightness-95 transition">
+        Cari Event
+      </button>
+    </form>
+
+    <div class="mt-5 flex flex-wrap gap-2">
+      <a href="/explore?category=ALL&q={{ search_query }}" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition {{ 'bg-limepop text-forest-950' if active_category == 'ALL' else 'bg-white/10 text-white/80 hover:bg-white/20' }}">
+        Semua Event
+      </a>
+      {% for cat in categories %}
+      <a href="/explore?category={{ cat }}&q={{ search_query }}" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition {{ 'bg-limepop text-forest-950' if active_category == cat else 'bg-white/10 text-white/80 hover:bg-white/20' }}">
+        {{ cat }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<main class="max-w-6xl mx-auto px-4 sm:px-6 py-12">
+  {% if not events %}
+  <div class="bg-white rounded-3xl p-12 text-center border border-dashed border-zinc-300">
+    <p class="text-zinc-600 font-semibold">Belum ada event publik yang cocok dengan pencarianmu.</p>
+    <a href="/explore" class="inline-block mt-3 text-xs font-bold text-forest-800 hover:underline">Tampilkan semua event</a>
+  </div>
+  {% else %}
+  <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+    {% for ev in events %}
+    <a href="/g/{{ ev.slug }}" class="group bg-white rounded-3xl overflow-hidden border border-zinc-200/80 hover:border-forest-800/50 hover:shadow-xl transition flex flex-col">
+      <div class="relative aspect-[16/10] bg-forest-950 overflow-hidden">
+        {% if ev.photos %}
+        <img src="/media/preview/{{ ev.photos[0].id }}?size=grid" alt="{{ ev.title }}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+        {% endif %}
+        <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-forest-950/80 text-limepop text-[11px] font-bold backdrop-blur-xs">
+          {{ ev.event_category }}
+        </span>
+        {% if ev.bundle_qty > 0 and ev.bundle_price > 0 %}
+        <span class="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-limepop text-forest-950 text-[11px] font-extrabold shadow">
+          Paket {{ ev.bundle_qty }} foto · {{ ev.bundle_price | idr }}
+        </span>
+        {% endif %}
+      </div>
+      <div class="p-5 flex-1 flex flex-col justify-between gap-4">
+        <div>
+          <div class="text-xs text-zinc-500 font-medium">{{ ev.event_city }} · {{ ev.event_date }}</div>
+          <h2 class="font-extrabold text-lg text-zinc-900 group-hover:text-forest-800 mt-1 leading-snug">{{ ev.title }}</h2>
+          <div class="text-xs text-zinc-500 mt-1.5">Oleh <strong class="text-zinc-800">{{ ev.owner.studio_name }}</strong></div>
+        </div>
+        <div class="pt-3 border-t border-zinc-100 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] text-zinc-400">Mulai dari</div>
+            <div class="font-extrabold text-forest-900 text-sm">{{ ev.price_per_photo | idr }} <span class="font-normal text-xs text-zinc-500">/ foto</span></div>
+          </div>
+          <span class="px-3.5 py-1.5 rounded-full bg-paper group-hover:bg-forest-900 group-hover:text-limepop text-xs font-bold transition">
+            {{ ev.photos|length }} foto →
+          </span>
+        </div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

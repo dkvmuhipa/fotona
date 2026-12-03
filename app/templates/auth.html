@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Masuk' if mode == 'login' else 'Daftar' }} — Fotona by Gellona{% endblock %}
+
+{% block content %}
+<div class="min-h-screen flex flex-col justify-center items-center px-4 py-12 bg-forest-900 bg-grid-dark">
+  <a href="/" class="flex items-center gap-2.5 text-white mb-8">
+    <span class="w-9 h-9 rounded-xl bg-limepop text-forest-950 font-extrabold flex items-center justify-center text-base">F</span>
+    <div class="leading-none">
+      <span class="font-extrabold text-xl tracking-tight">Fotona</span>
+      <span class="block text-[10px] uppercase tracking-[0.2em] text-white/60">by Gellona</span>
+    </div>
+  </a>
+
+  <div class="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl border border-white/10">
+    <h1 class="text-2xl font-extrabold text-zinc-900">
+      {{ 'Masuk ke Dashboard' if mode == 'login' else 'Buat Akun Fotografer' }}
+    </h1>
+    <p class="text-sm text-zinc-500 mt-1">
+      {{ 'Kelola galeri seleksi foto & watermark studiomu.' if mode == 'login' else 'Gratis mulai sekarang, langsung bisa buat galeri pertamamu.' }}
+    </p>
+
+    {% if error %}
+    <div class="mt-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium">
+      {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="post" action="{{ '/login' if mode == 'login' else '/register' }}" class="mt-6 space-y-4">
+      {% if mode == 'register' %}
+      <div>
+        <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1.5">Nama Lengkap</label>
+        <input type="text" name="full_name" required placeholder="Misal: Raka Pratama" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 focus:border-forest-900 focus:ring-2 focus:ring-forest-900/15 outline-none text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1.5">Nama Studio / Brand</label>
+        <input type="text" name="studio_name" required placeholder="Misal: Gellona Studio" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 focus:border-forest-900 focus:ring-2 focus:ring-forest-900/15 outline-none text-sm" />
+      </div>
+      {% endif %}
+
+      <div>
+        <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1.5">Email</label>
+        <input id="emailInput" type="email" name="email" required placeholder="studio@gellona.id" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 focus:border-forest-900 focus:ring-2 focus:ring-forest-900/15 outline-none text-sm" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold uppercase tracking-wider text-zinc-600 mb-1.5">Kata Sandi</label>
+        <input id="passInput" type="password" name="password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full px-4 py-2.5 rounded-xl border border-zinc-300 focus:border-forest-900 focus:ring-2 focus:ring-forest-900/15 outline-none text-sm" />
+      </div>
+
+      <button type="submit" class="w-full py-3 rounded-xl bg-forest-900 hover:bg-forest-800 text-limepop font-bold text-sm transition shadow-md">
+        {{ 'Masuk Sekarang' if mode == 'login' else 'Daftar Gratis' }}
+      </button>
+    </form>
+
+    {% if mode == 'login' %}
+    <div class="mt-5 p-3.5 rounded-xl bg-paper border border-zinc-200 text-xs text-zinc-600 flex items-center justify-between gap-2">
+      <div>
+        <div class="font-bold text-zinc-800">Coba cepat pakai Akun Demo:</div>
+        <div class="font-mono text-[11px]">demo@fotona.id / fotona123</div>
+      </div>
+      <button type="button" onclick="document.getElementById('emailInput').value='demo@fotona.id';document.getElementById('passInput').value='fotona123';" class="px-3 py-1.5 rounded-lg bg-forest-900 text-white font-semibold hover:bg-forest-800 shrink-0">
+        Isi Demo
+      </button>
+    </div>
+    {% endif %}
+
+    <div class="mt-6 text-center text-sm text-zinc-600">
+      {% if mode == 'login' %}
+        Belum punya akun? <a href="/register" class="font-bold text-forest-900 hover:underline">Daftar gratis</a>
+      {% else %}
+        Sudah punya akun? <a href="/login" class="font-bold text-forest-900 hover:underline">Masuk di sini</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
