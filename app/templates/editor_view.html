@@ -52,10 +52,10 @@
       <p class="text-xs text-zinc-600">Di Lightroom Classic: tekan <strong>\</strong> → pilih <strong>Text → Filename → Contains</strong> → tempel daftar di bawah:</p>
       <div class="bg-forest-950 text-limepop rounded-2xl p-4 font-mono text-xs break-all">{{ lr_space_query }}</div>
       <div class="flex flex-wrap gap-2">
-        <button @click="navigator.clipboard.writeText('{{ lr_space_query }}'); copied='lr1'" class="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold">
+        <button data-copy="{{ lr_space_query }}" @click="navigator.clipboard.writeText($el.dataset.copy); copied='lr1'" class="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold">
           <span x-text="copied === 'lr1' ? '✓ Tersalin' : 'Salin Query Spasi (Lightroom)'"></span>
         </button>
-        <button @click="navigator.clipboard.writeText('{{ lr_or_query }}'); copied='lr2'" class="px-4 py-2 rounded-xl border border-zinc-300 text-xs font-bold hover:bg-zinc-50">
+        <button data-copy="{{ lr_or_query }}" @click="navigator.clipboard.writeText($el.dataset.copy); copied='lr2'" class="px-4 py-2 rounded-xl border border-zinc-300 text-xs font-bold hover:bg-zinc-50">
           <span x-text="copied === 'lr2' ? '✓ Tersalin' : 'Salin Format OR'"></span>
         </button>
       </div>
@@ -65,7 +65,7 @@
     <div x-show="tab === 'c1'" x-cloak class="space-y-3">
       <p class="text-xs text-zinc-600">Di Capture One: buka menu <strong>Select → Select By → Filename List</strong>, lalu tempel teks berikut:</p>
       <div class="bg-forest-950 text-limepop rounded-2xl p-4 font-mono text-xs break-all">{{ c1_query }}</div>
-      <button @click="navigator.clipboard.writeText('{{ c1_query }}'); copied='c1'" class="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold">
+      <button data-copy="{{ c1_query }}" @click="navigator.clipboard.writeText($el.dataset.copy); copied='c1'" class="px-4 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold">
         <span x-text="copied === 'c1' ? '✓ Tersalin' : 'Salin Daftar Capture One'"></span>
       </button>
     </div>

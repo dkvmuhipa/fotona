@@ -45,12 +45,18 @@
         <p>Kode Referensi: <strong class="font-mono text-zinc-900">{{ order.order_code }}</strong></p>
       </div>
       <div class="flex flex-col items-end gap-2">
+        {% if allow_demo_payment %}
         <form method="post" action="/order/{{ order.order_code }}/simulate-pay" class="w-full sm:w-auto">
           <button type="submit" class="w-full px-6 py-3 rounded-xl bg-forest-900 hover:bg-forest-800 text-limepop font-extrabold text-xs sm:text-sm shadow-md transition">
             ⚡ Simulasi Bayar Lunas (Buka Download)
           </button>
         </form>
         <span class="text-[11px] text-zinc-400">Mode Demo Lokal · Fotografer juga bisa konfirmasi dari Dashboard</span>
+        {% else %}
+        <div class="w-full sm:w-auto px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+          Menunggu konfirmasi pembayaran dari fotografer.
+        </div>
+        {% endif %}
       </div>
     </div>
   </div>

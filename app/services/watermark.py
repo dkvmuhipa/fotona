@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from app.config import CACHE_DIR, DEMO_DIR
+from app.config import CACHE_DIR, DEMO_DIR, MAX_CACHE_FILES
 
 
 DEMO_SCENES = [
@@ -29,6 +29,10 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         "C:/Windows/Fonts/arial.ttf",
         "C:/Windows/Fonts/calibri.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
     ]
     for path in candidates:
         if Path(path).exists():
@@ -36,7 +40,27 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
                 return ImageFont.truetype(path, size=size)
             except Exception:
                 continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _prune_cache_if_needed() -> None:
+    """Batasi jumlah file di CACHE_DIR dengan menghapus file terlama jika melewati MAX_CACHE_FILES."""
+    try:
+        files = list(CACHE_DIR.glob("*.jpg"))
+        if len(files) <= MAX_CACHE_FILES:
+            return
+        files.sort(key=lambda p: p.stat().st_mtime)
+        excess = len(files) - MAX_CACHE_FILES
+        for old_file in files[:excess]:
+            try:
+                old_file.unlink(missing_ok=True)
+            except OSError:
+                continue
+    except OSError:
+        return
 
 
 def ensure_demo_images() -> list[dict]:
@@ -179,8 +203,8 @@ def apply_watermark(
 
     else:
         # Diagonal repeating grid (default — paling aman dari crop)
-        diag = int(math.hypot(w, h))
-        tile_layer = Image.new("RGBA", (diag * 2, diag * 2), (0, 0, 0, 0))
+        diag = int(math.hypot(w, h)) + 40
+        tile_layer = Image.new("RGBA", (diag, diag), (0, 0, 0, 0))
         tdraw = ImageDraw.Draw(tile_layer, "RGBA")
         font_size = max(18, int(w * 0.038))
         font = _load_font(font_size)
@@ -195,7 +219,7 @@ def apply_watermark(
                 tdraw.text((x + offset_x + 1, y + 1), text, font=font, fill=(0, 0, 0, 58))
                 tdraw.text((x + offset_x, y), text, font=font, fill=(255, 255, 255, 92))
 
-        rotated = tile_layer.rotate(30, resample=Image.Resampling.BICUBIC)
+        rotated = tile_layer.rotate(30, resample=Image.Resampling.BILINEAR)
         cx, cy = rotated.width // 2, rotated.height // 2
         cropped = rotated.crop((cx - w // 2, cy - h // 2, cx - w // 2 + w, cy - h // 2 + h))
         overlay = cropped
@@ -239,4 +263,5 @@ def get_cached_preview(
         rendered = buf.getvalue()
 
     cache_file.write_bytes(rendered)
+    _prune_cache_if_needed()
     return rendered

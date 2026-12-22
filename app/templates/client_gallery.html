@@ -277,7 +277,7 @@
 function clientGalleryApp() {
   const storageKey = 'fotona_draft_{{ gallery.slug }}';
   return {
-    photos: {{ photos_json | safe }},
+    photos: {{ photos_data | tojson }},
     minSelect: {{ gallery.min_select }},
     maxSelect: {{ gallery.max_select }},
     isLocked: {{ 'true' if gallery.is_locked else 'false' }},

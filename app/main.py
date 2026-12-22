@@ -1,4 +1,3 @@
-import json
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -11,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.templating import Jinja2Templates
 from itsdangerous import URLSafeTimedSerializer
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import (
@@ -21,7 +20,14 @@ from app.auth import (
     hash_password,
     verify_password,
 )
-from app.config import APP_DIR, APP_NAME, GOOGLE_DRIVE_API_KEY, SECRET_KEY
+from app.config import (
+    ALLOW_DEMO_PAYMENT,
+    APP_DIR,
+    APP_NAME,
+    COOKIE_SECURE,
+    GOOGLE_DRIVE_API_KEY,
+    SECRET_KEY,
+)
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import Gallery, Order, OrderItem, Photo, Selection, User, utcnow
 from app.seed import seed_demo_data
@@ -95,6 +101,16 @@ def make_unique_slug(db: Session, desired: str) -> str:
 
 def _require_user(request: Request, db: Session) -> User | None:
     return get_current_user(request, db)
+
+
+def _is_gallery_expired(gallery: Gallery) -> bool:
+    if gallery.is_public_demo:
+        return False
+    now = utcnow()
+    expires_at = gallery.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=now.tzinfo)
+    return expires_at < now
 
 
 def _has_pin_access(request: Request, gallery: Gallery) -> bool:
@@ -198,25 +214,27 @@ def explore_events(
     user = get_current_user(request, db)
     stmt = (
         select(Gallery)
+        .join(User, Gallery.user_id == User.id)
         .where(Gallery.visibility == "public")
         .options(selectinload(Gallery.owner), selectinload(Gallery.photos))
         .order_by(Gallery.created_at.desc())
     )
-    events = list(db.scalars(stmt))
 
     if category and category != "ALL":
-        events = [e for e in events if e.event_category.lower() == category.lower()]
+        stmt = stmt.where(func.lower(Gallery.event_category) == category.strip().lower())
 
     if q.strip():
-        needle = q.strip().lower()
-        events = [
-            e
-            for e in events
-            if needle in e.title.lower()
-            or needle in (e.event_city or "").lower()
-            or needle in (e.event_category or "").lower()
-            or needle in (e.owner.studio_name or "").lower()
-        ]
+        pattern = f"%{q.strip().lower()}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(Gallery.title).like(pattern),
+                func.lower(func.coalesce(Gallery.event_city, "")).like(pattern),
+                func.lower(func.coalesce(Gallery.event_category, "")).like(pattern),
+                func.lower(func.coalesce(User.studio_name, "")).like(pattern),
+            )
+        )
+
+    events = list(db.scalars(stmt))
 
     return templates.TemplateResponse(
         request,
@@ -359,7 +377,17 @@ def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None =
 
     total_photos = sum(len(g.photos) for g in galleries)
     total_selected = sum(len(g.selections) for g in galleries)
-    total_revenue = sum(o.total_amount for o in recent_orders if o.status == "paid")
+    total_revenue = 0
+    if gallery_ids:
+        total_revenue = (
+            db.scalar(
+                select(func.coalesce(func.sum(Order.total_amount), 0)).where(
+                    Order.gallery_id.in_(gallery_ids),
+                    Order.status == "paid",
+                )
+            )
+            or 0
+        )
 
     return templates.TemplateResponse(
         request,
@@ -667,11 +695,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
     if not gallery:
         raise HTTPException(status_code=404, detail="Galeri tidak ditemukan.")
 
-    now = utcnow()
-    expires_at = gallery.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=now.tzinfo)
-    is_expired = expires_at < now and not gallery.is_public_demo
+    is_expired = _is_gallery_expired(gallery)
 
     subfolders = sorted({p.subfolder for p in gallery.photos})
     photos_data = [
@@ -697,7 +721,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
             {
                 "gallery": gallery,
                 "is_expired": is_expired,
-                "photos_json": json.dumps(photos_data, ensure_ascii=False),
+                "photos_data": photos_data,
                 "subfolders": subfolders,
             },
         )
@@ -711,7 +735,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
                 "needs_pin": True,
                 "pin_error": None,
                 "is_expired": is_expired,
-                "photos_json": "[]",
+                "photos_data": [],
                 "subfolders": [],
                 "origin": str(request.base_url).rstrip("/"),
             },
@@ -725,7 +749,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
             "needs_pin": False,
             "pin_error": None,
             "is_expired": is_expired,
-            "photos_json": json.dumps(photos_data, ensure_ascii=False),
+            "photos_data": photos_data,
             "subfolders": subfolders,
             "origin": str(request.base_url).rstrip("/"),
         },
@@ -752,7 +776,7 @@ def verify_gallery_pin(
                 "needs_pin": True,
                 "pin_error": "PIN yang kamu masukkan salah. Coba cek kembali pesan WhatsApp dari fotografer.",
                 "is_expired": False,
-                "photos_json": "[]",
+                "photos_data": [],
                 "subfolders": [],
                 "origin": str(request.base_url).rstrip("/"),
             },
@@ -767,6 +791,7 @@ def verify_gallery_pin(
         max_age=60 * 60 * 24 * 3,
         httponly=True,
         samesite="lax",
+        secure=COOKIE_SECURE,
     )
     return resp
 
@@ -865,6 +890,8 @@ def checkout_public_event(
     )
     if not gallery:
         raise HTTPException(status_code=404, detail="Event publik tidak ditemukan.")
+    if _is_gallery_expired(gallery):
+        raise HTTPException(status_code=400, detail="Masa aktif event ini sudah berakhir.")
 
     buyer_name = payload.buyer_name.strip()
     buyer_wa = payload.buyer_whatsapp.strip()
@@ -933,15 +960,23 @@ def order_detail_page(request: Request, order_code: str, db: Session = Depends(g
             "order": order,
             "gallery": order.gallery,
             "format_size": _format_size,
+            "allow_demo_payment": bool(ALLOW_DEMO_PAYMENT or order.gallery.is_public_demo),
         },
     )
 
 
 @app.post("/order/{order_code}/simulate-pay")
 def simulate_order_payment(order_code: str, db: Session = Depends(get_db)):
-    order = db.scalar(select(Order).where(Order.order_code == order_code))
+    order = db.scalar(
+        select(Order).where(Order.order_code == order_code).options(selectinload(Order.gallery))
+    )
     if not order:
         raise HTTPException(status_code=404)
+    if not (ALLOW_DEMO_PAYMENT or order.gallery.is_public_demo):
+        raise HTTPException(
+            status_code=403,
+            detail="Simulasi pembayaran dinonaktifkan di lingkungan produksi.",
+        )
     order.status = "paid"
     order.paid_at = utcnow()
     db.commit()
@@ -977,6 +1012,7 @@ def download_purchased_photo(order_code: str, photo_id: int, db: Session = Depen
 
 @app.get("/media/preview/{photo_id}")
 def serve_watermarked_preview(
+    request: Request,
     photo_id: int,
     size: str = Query("grid"),
     db: Session = Depends(get_db),
@@ -988,6 +1024,8 @@ def serve_watermarked_preview(
         raise HTTPException(status_code=404, detail="Foto tidak ditemukan.")
 
     gallery = photo.gallery
+    if not _has_pin_access(request, gallery):
+        raise HTTPException(status_code=403, detail="Akses PIN diperlukan untuk melihat foto ini.")
     max_width = 1400 if size == "full" else 760
 
     def _load_source() -> bytes:
@@ -1018,11 +1056,12 @@ def serve_watermarked_preview(
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal memproses preview: {exc}")
 
+    cache_scope = "public" if gallery.visibility == "public" else "private"
     return Response(
         content=rendered,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": "public, max-age=3600",
+            "Cache-Control": f"{cache_scope}, max-age=3600",
             "Content-Disposition": f'inline; filename="preview-{photo.filename}"',
         },
     )

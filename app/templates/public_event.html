@@ -164,7 +164,7 @@
 <script>
 function publicEventApp() {
   return {
-    photos: {{ photos_json | safe }},
+    photos: {{ photos_data | tojson }},
     unitPrice: {{ gallery.price_per_photo }},
     bundleQty: {{ gallery.bundle_qty }},
     bundlePrice: {{ gallery.bundle_price }},
