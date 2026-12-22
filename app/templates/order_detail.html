@@ -38,13 +38,26 @@
       </div>
     </div>
 
-    <div class="p-5 rounded-2xl bg-paper border border-zinc-200 grid sm:grid-cols-2 gap-4 items-center">
-      <div class="space-y-1.5 text-xs text-zinc-600">
+    <div class="p-5 rounded-2xl bg-paper border border-zinc-200 grid sm:grid-cols-2 gap-5 items-center">
+      <div class="space-y-2 text-xs text-zinc-600">
         <div class="font-bold text-zinc-900 text-sm">Instruksi Pembayaran (QRIS / Transfer)</div>
-        <p>Pembayaran langsung terhubung ke rekening/QRIS <strong>{{ gallery.owner.studio_name }}</strong> (siap integrasi Midtrans / Xendit QRIS otomatis).</p>
+        <p>Pembayaran langsung melalui QRIS / rekening bank atau e-wallet <strong>{{ gallery.owner.studio_name }}</strong>, lalu konfirmasi ke fotografer dengan menyertakan kode referensi.</p>
         <p>Kode Referensi: <strong class="font-mono text-zinc-900">{{ order.order_code }}</strong></p>
+        {% if qris_image_url %}
+        <div class="pt-2">
+          <div class="inline-block bg-white p-2.5 rounded-2xl border border-zinc-200 shadow-sm">
+            <img src="{{ qris_image_url }}" alt="QRIS {{ gallery.owner.studio_name }}" class="w-44 h-44 object-contain" />
+          </div>
+          <div class="text-[11px] text-zinc-500 mt-1">Scan QRIS dari aplikasi bank atau e-wallet mana saja.</div>
+        </div>
+        {% endif %}
       </div>
-      <div class="flex flex-col items-end gap-2">
+      <div class="flex flex-col items-end gap-2.5">
+        {% if wa_confirm_url %}
+        <a href="{{ wa_confirm_url }}" target="_blank" rel="noopener" class="w-full sm:w-auto text-center px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm shadow-md transition">
+          💬 Konfirmasi Pembayaran via WhatsApp
+        </a>
+        {% endif %}
         {% if allow_demo_payment %}
         <form method="post" action="/order/{{ order.order_code }}/simulate-pay" class="w-full sm:w-auto">
           <button type="submit" class="w-full px-6 py-3 rounded-xl bg-forest-900 hover:bg-forest-800 text-limepop font-extrabold text-xs sm:text-sm shadow-md transition">
@@ -52,7 +65,7 @@
           </button>
         </form>
         <span class="text-[11px] text-zinc-400">Mode Demo Lokal · Fotografer juga bisa konfirmasi dari Dashboard</span>
-        {% else %}
+        {% elif not wa_confirm_url %}
         <div class="w-full sm:w-auto px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
           Menunggu konfirmasi pembayaran dari fotografer.
         </div>

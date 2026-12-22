@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 import app.database as adb
 import app.main as amain
 from app.auth import hash_password
-from app.models import Base, Gallery, Order, Photo, User, utcnow
+from app.models import Base, Gallery, Order, OrderItem, Photo, User, utcnow
 from app.services.sorter import build_unix_command_script, build_windows_bat_script
 from app.services.watermark import apply_watermark
 
@@ -122,11 +122,34 @@ class FotonaTests(unittest.TestCase):
                 status="pending",
             )
             db.add(pending_order)
+            db.flush()
+            db.add(OrderItem(order_id=pending_order.id, photo_id=p_xss.id, unit_price=10000))
+
+            # Private gallery without PIN for quota & lock tests
+            g_quota = Gallery(
+                user_id=user.id,
+                title="Quota Test Gallery",
+                client_name="Client B",
+                slug="quota-test",
+                visibility="private",
+                min_select=1,
+                max_select=2,
+                is_public_demo=False,
+            )
+            db.add(g_quota)
+            db.flush()
+            q1 = Photo(gallery_id=g_quota.id, filename="Q_1.JPG", local_path=demo_file)
+            q2 = Photo(gallery_id=g_quota.id, filename="Q_2.JPG", local_path=demo_file)
+            q3 = Photo(gallery_id=g_quota.id, filename="Q_3.JPG", local_path=demo_file)
+            db.add_all([q1, q2, q3])
             db.commit()
 
             cls.private_photo_id = p_priv.id
             cls.expired_photo_id = p_exp.id
+            cls.public_photo_id = p_xss.id
+            cls.quota_photo_ids = [q1.id, q2.id, q3.id]
             cls.pending_order_code = pending_order.order_code
+            cls.pending_order_id = pending_order.id
         finally:
             db.close()
 
@@ -222,6 +245,127 @@ class FotonaTests(unittest.TestCase):
         dashboard = self.client.get("/dashboard")
         self.assertEqual(dashboard.status_code, 200)
         self.assertIn("Rp250.000", dashboard.text)
+
+    def test_csrf_blocks_cross_origin_post(self):
+        resp = self.client.post(
+            "/logout",
+            headers={"Origin": "https://evil.example"},
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_auth_wrong_password_and_register_validation(self):
+        self.client.cookies.clear()
+        bad_login = self.client.post(
+            "/login",
+            data={"email": "test@fotona.local", "password": "wrong"},
+            follow_redirects=False,
+        )
+        self.assertEqual(bad_login.status_code, 400)
+
+        short_pw = self.client.post(
+            "/register",
+            data={
+                "full_name": "New User",
+                "studio_name": "New Studio",
+                "email": "new@fotona.local",
+                "password": "123",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(short_pw.status_code, 400)
+
+    def test_client_selection_quota_and_lock(self):
+        self.client.cookies.clear()
+        q1, q2, q3 = self.quota_photo_ids
+
+        # Below min (0 < 1)
+        r_low = self.client.post("/api/g/quota-test/submit", json={"items": []})
+        self.assertEqual(r_low.status_code, 400)
+
+        # Above max (3 > 2)
+        r_high = self.client.post(
+            "/api/g/quota-test/submit",
+            json={"items": [{"photo_id": q1}, {"photo_id": q2}, {"photo_id": q3}]},
+        )
+        self.assertEqual(r_high.status_code, 400)
+
+        # Valid selection (foreign photo_id ignored, 1 valid kept) -> locks gallery
+        r_ok = self.client.post(
+            "/api/g/quota-test/submit",
+            json={
+                "items": [
+                    {"photo_id": q1, "note": "Crop dikit"},
+                    {"photo_id": self.private_photo_id, "note": "Asing"},
+                ]
+            },
+        )
+        self.assertEqual(r_ok.status_code, 200)
+        data = r_ok.json()
+        self.assertEqual(data["selected_count"], 1)
+        self.assertTrue(data["is_locked"])
+
+        # Re-submit rejected because gallery is now locked
+        r_locked = self.client.post(
+            "/api/g/quota-test/submit",
+            json={"items": [{"photo_id": q2}]},
+        )
+        self.assertEqual(r_locked.status_code, 400)
+
+    def test_download_requires_paid_order(self):
+        self.client.cookies.clear()
+        r_unpaid = self.client.get(
+            f"/order/{self.pending_order_code}/download/{self.public_photo_id}"
+        )
+        self.assertEqual(r_unpaid.status_code, 403)
+
+        # Photographer marks order paid via dashboard
+        login = self.client.post(
+            "/login",
+            data={"email": "test@fotona.local", "password": "secret123"},
+            follow_redirects=False,
+        )
+        self.assertEqual(login.status_code, 303)
+        mark = self.client.post(
+            f"/dashboard/orders/{self.pending_order_id}/mark-paid",
+            follow_redirects=False,
+        )
+        self.assertEqual(mark.status_code, 303)
+
+        # Now buyer can download original
+        r_paid = self.client.get(
+            f"/order/{self.pending_order_code}/download/{self.public_photo_id}"
+        )
+        self.assertEqual(r_paid.status_code, 200)
+
+    def test_ecosystem_footer_and_qris_wa_confirm(self):
+        landing = self.client.get("/")
+        self.assertEqual(landing.status_code, 200)
+        self.assertIn("https://gellona.web.id", landing.text)
+        self.assertIn("https://studio.gellona.web.id", landing.text)
+        self.assertIn("https://ngeprint.gellona.web.id", landing.text)
+
+        checkout = self.client.post(
+            "/api/g/live-event-test/checkout",
+            json={
+                "photo_ids": [self.public_photo_id],
+                "buyer_name": "QRIS Tester",
+                "buyer_whatsapp": "081234567890",
+            },
+        )
+        self.assertEqual(checkout.status_code, 200)
+        order_url = checkout.json()["order_url"]
+
+        old_qris, old_wa = amain.QRIS_IMAGE_URL, amain.ADMIN_WHATSAPP
+        try:
+            amain.QRIS_IMAGE_URL = "https://gellona.web.id/assets/qris.png"
+            amain.ADMIN_WHATSAPP = "6281234567890"
+            detail = self.client.get(order_url)
+            self.assertEqual(detail.status_code, 200)
+            self.assertIn("https://gellona.web.id/assets/qris.png", detail.text)
+            self.assertIn("https://wa.me/6281234567890", detail.text)
+        finally:
+            amain.QRIS_IMAGE_URL, amain.ADMIN_WHATSAPP = old_qris, old_wa
 
 
 if __name__ == "__main__":

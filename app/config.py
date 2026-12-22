@@ -44,3 +44,7 @@ ALLOW_DEMO_PAYMENT = os.getenv(
 ).strip().lower() in {"1", "true", "yes", "on"}
 
 MAX_CACHE_FILES = max(50, int(os.getenv("MAX_CACHE_FILES", "500")))
+
+# Pembayaran QRIS langsung (bank / e-wallet) & WhatsApp admin konfirmasi
+QRIS_IMAGE_URL = os.getenv("QRIS_IMAGE_URL", "").strip()
+ADMIN_WHATSAPP = os.getenv("ADMIN_WHATSAPP", "").strip()

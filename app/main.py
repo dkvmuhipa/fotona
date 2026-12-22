@@ -3,7 +3,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -21,11 +21,14 @@ from app.auth import (
     verify_password,
 )
 from app.config import (
+    ADMIN_WHATSAPP,
     ALLOW_DEMO_PAYMENT,
     APP_DIR,
     APP_NAME,
+    BASE_URL,
     COOKIE_SECURE,
     GOOGLE_DRIVE_API_KEY,
+    QRIS_IMAGE_URL,
     SECRET_KEY,
 )
 from app.database import Base, SessionLocal, engine, get_db
@@ -64,6 +67,25 @@ app = FastAPI(title=f"{APP_NAME} by Gellona", lifespan=lifespan)
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 
 
+@app.middleware("http")
+async def csrf_origin_check(request: Request, call_next):
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin")
+        referer = request.headers.get("referer")
+        source = origin or referer
+        if source:
+            source_host = (urlparse(source).netloc or "").lower()
+            allowed_hosts = {(request.headers.get("host") or "").lower()}
+            if BASE_URL:
+                allowed_hosts.add((urlparse(BASE_URL).netloc or "").lower())
+            if source_host and source_host not in allowed_hosts:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Permintaan lintas situs (CSRF) ditolak."},
+                )
+    return await call_next(request)
+
+
 def format_idr(amount: int) -> str:
     return f"Rp{int(amount or 0):,}".replace(",", ".")
 
@@ -99,8 +121,17 @@ def make_unique_slug(db: Session, desired: str) -> str:
     return candidate
 
 
-def _require_user(request: Request, db: Session) -> User | None:
-    return get_current_user(request, db)
+def _public_origin(request: Request) -> str:
+    return BASE_URL or str(request.base_url).rstrip("/")
+
+
+def _serve_original_photo(photo: Photo):
+    # shortcut: Folder Drive saat ini bersifat publik agar tanpa OAuth; untuk proteksi link penuh gunakan Service Account & streaming server.
+    if photo.drive_web_link:
+        return RedirectResponse(photo.drive_web_link, status_code=302)
+    if photo.local_path and Path(photo.local_path).exists():
+        return FileResponse(photo.local_path, filename=photo.filename, media_type="image/jpeg")
+    raise HTTPException(status_code=404, detail="File asli tidak ditemukan.")
 
 
 def _is_gallery_expired(gallery: Gallery) -> bool:
@@ -346,7 +377,7 @@ def logout():
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None = None):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
 
@@ -407,7 +438,7 @@ def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None =
 
 @app.post("/dashboard/orders/{order_id}/mark-paid")
 def mark_order_paid(request: Request, order_id: int, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     order = db.scalar(
@@ -428,7 +459,7 @@ def update_profile(
     default_watermark: str = Form(...),
     db: Session = Depends(get_db),
 ):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     user.studio_name = studio_name.strip() or user.studio_name
@@ -439,7 +470,7 @@ def update_profile(
 
 @app.get("/dashboard/new", response_class=HTMLResponse)
 def new_gallery_form(request: Request, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(
@@ -480,7 +511,7 @@ async def create_gallery(
     theme: str = Form("editorial"),
     db: Session = Depends(get_db),
 ):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
 
@@ -586,7 +617,7 @@ async def create_gallery(
 
 @app.get("/dashboard/galleries/{gallery_id}", response_class=HTMLResponse)
 def manage_gallery(request: Request, gallery_id: int, db: Session = Depends(get_db), msg: str | None = None):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
 
@@ -602,7 +633,7 @@ def manage_gallery(request: Request, gallery_id: int, db: Session = Depends(get_
     if not gallery:
         raise HTTPException(status_code=404, detail="Galeri tidak ditemukan.")
 
-    origin = str(request.base_url).rstrip("/")
+    origin = _public_origin(request)
     client_url = f"{origin}/g/{gallery.slug}"
     editor_url = f"{origin}/e/{gallery.editor_token}"
     wa_message = _build_whatsapp_message(gallery, origin)
@@ -625,7 +656,7 @@ def manage_gallery(request: Request, gallery_id: int, db: Session = Depends(get_
 
 @app.post("/dashboard/galleries/{gallery_id}/toggle-lock")
 def toggle_lock_gallery(request: Request, gallery_id: int, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     gallery = db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.user_id == user.id))
@@ -648,7 +679,7 @@ def update_gallery_settings(
     max_select: int = Form(10),
     db: Session = Depends(get_db),
 ):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     gallery = db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.user_id == user.id))
@@ -667,7 +698,7 @@ def update_gallery_settings(
 
 @app.post("/dashboard/galleries/{gallery_id}/delete")
 def delete_gallery(request: Request, gallery_id: int, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     gallery = db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.user_id == user.id))
@@ -737,7 +768,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
                 "is_expired": is_expired,
                 "photos_data": [],
                 "subfolders": [],
-                "origin": str(request.base_url).rstrip("/"),
+                "origin": _public_origin(request),
             },
         )
 
@@ -751,7 +782,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
             "is_expired": is_expired,
             "photos_data": photos_data,
             "subfolders": subfolders,
-            "origin": str(request.base_url).rstrip("/"),
+            "origin": _public_origin(request),
         },
     )
 
@@ -778,7 +809,7 @@ def verify_gallery_pin(
                 "is_expired": False,
                 "photos_data": [],
                 "subfolders": [],
-                "origin": str(request.base_url).rstrip("/"),
+                "origin": _public_origin(request),
             },
             status_code=400,
         )
@@ -953,6 +984,19 @@ def order_detail_page(request: Request, order_code: str, db: Session = Depends(g
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
 
+    wa_digits = re.sub(r"\D+", "", ADMIN_WHATSAPP or "")
+    wa_confirm_url = None
+    if wa_digits:
+        wa_text = (
+            f"Halo {order.gallery.owner.studio_name}, saya sudah transfer untuk pesanan Fotona:\n"
+            f"• Kode: {order.order_code}\n"
+            f"• Event: {order.gallery.title}\n"
+            f"• Nama: {order.buyer_name}\n"
+            f"• Total: {format_idr(order.total_amount)}\n"
+            "Mohon dicek dan dikonfirmasi ya. Terima kasih!"
+        )
+        wa_confirm_url = f"https://wa.me/{wa_digits}?text={quote(wa_text)}"
+
     return templates.TemplateResponse(
         request,
         "order_detail.html",
@@ -961,6 +1005,8 @@ def order_detail_page(request: Request, order_code: str, db: Session = Depends(g
             "gallery": order.gallery,
             "format_size": _format_size,
             "allow_demo_payment": bool(ALLOW_DEMO_PAYMENT or order.gallery.is_public_demo),
+            "qris_image_url": QRIS_IMAGE_URL,
+            "wa_confirm_url": wa_confirm_url,
         },
     )
 
@@ -999,11 +1045,7 @@ def download_purchased_photo(order_code: str, photo_id: int, db: Session = Depen
     if not match:
         raise HTTPException(status_code=404, detail="Foto tidak termasuk dalam pesanan ini.")
 
-    if match.drive_web_link:
-        return RedirectResponse(match.drive_web_link, status_code=302)
-    if match.local_path and Path(match.local_path).exists():
-        return FileResponse(match.local_path, filename=match.filename, media_type="image/jpeg")
-    raise HTTPException(status_code=404, detail="File asli tidak tersedia.")
+    return _serve_original_photo(match)
 
 
 # ---------------------------------------------------------------------------
@@ -1148,8 +1190,4 @@ def editor_download_original(editor_token: str, photo_id: int, db: Session = Dep
     if not photo:
         raise HTTPException(status_code=404)
 
-    if photo.drive_web_link:
-        return RedirectResponse(photo.drive_web_link, status_code=302)
-    if photo.local_path and Path(photo.local_path).exists():
-        return FileResponse(photo.local_path, filename=photo.filename, media_type="image/jpeg")
-    raise HTTPException(status_code=404, detail="File asli tidak ditemukan.")
+    return _serve_original_photo(photo)
