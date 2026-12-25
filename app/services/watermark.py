@@ -206,6 +206,19 @@ def apply_watermark(
     return out.getvalue()
 
 
+def clear_photo_cache(photo_ids: list[int]) -> None:
+    """Hapus file cache preview untuk daftar photo_id tertentu."""
+    for pid in photo_ids:
+        for path in CACHE_DIR.glob(f"{pid}_*.jpg"):
+            path.unlink(missing_ok=True)
+
+
+def _prune_preview_cache(max_files: int = 500) -> None:
+    files = sorted(CACHE_DIR.glob("*.jpg"), key=lambda p: p.stat().st_mtime)
+    for old in files[:-max_files]:
+        old.unlink(missing_ok=True)
+
+
 def get_cached_preview(
     cache_key_parts: tuple,
     source_bytes_loader,
@@ -213,11 +226,13 @@ def get_cached_preview(
     watermark_text: str,
     watermark_style: str,
     max_width: int = 900,
+    photo_id: int | None = None,
 ) -> bytes:
     """Ambil preview dari disk cache atau render + simpan ke cache."""
     raw_key = "|".join(str(p) for p in cache_key_parts)
     digest = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:24]
-    cache_file = CACHE_DIR / f"{digest}.jpg"
+    prefix = f"{photo_id}_" if photo_id is not None else ""
+    cache_file = CACHE_DIR / f"{prefix}{digest}.jpg"
     if cache_file.exists():
         return cache_file.read_bytes()
 
@@ -239,4 +254,5 @@ def get_cached_preview(
         rendered = buf.getvalue()
 
     cache_file.write_bytes(rendered)
+    _prune_preview_cache()
     return rendered

@@ -1,8 +1,17 @@
+import re
 from pathlib import PurePosixPath
 
 
 def _stem(filename: str) -> str:
     return PurePosixPath(filename).stem
+
+
+def _safe_bat(text: str) -> str:
+    return re.sub(r'[&|<>^%"!\r\n`]', "", text)
+
+
+def _safe_shell(text: str) -> str:
+    return re.sub(r'["\'`$\\\r\n]', "", text)
 
 
 def build_lightroom_query(filenames: list[str]) -> str:
@@ -24,11 +33,12 @@ def build_capture_one_query(filenames: list[str]) -> str:
 
 def build_windows_bat_script(gallery_title: str, filenames: list[str]) -> str:
     """Skrip Windows (.bat) untuk menyalin file JPG & RAW terpilih ke folder SELECTED."""
+    safe_title = _safe_bat(gallery_title)
     lines = [
         "@echo off",
         "setlocal enabledelayedexpansion",
         f'echo ======================================================',
-        f'echo  FOTONA - Sortir File Master ({gallery_title})',
+        f'echo  FOTONA - Sortir File Master ({safe_title})',
         f'echo  Total file terpilih: {len(filenames)}',
         f'echo ======================================================',
         'if not exist "SELECTED" mkdir "SELECTED"',
@@ -36,7 +46,9 @@ def build_windows_bat_script(gallery_title: str, filenames: list[str]) -> str:
         "",
     ]
     for fname in filenames:
-        stem = _stem(fname).replace('"', "")
+        stem = _safe_bat(_stem(fname))
+        if not stem:
+            continue
         lines.append(f'for /r %%F in ("{stem}.*") do (')
         lines.append('    echo %%~dpF | findstr /i "\\SELECTED\\" >nul')
         lines.append('    if errorlevel 1 (')
@@ -58,11 +70,12 @@ def build_windows_bat_script(gallery_title: str, filenames: list[str]) -> str:
 
 def build_unix_command_script(gallery_title: str, filenames: list[str]) -> str:
     """Skrip macOS/Linux (.command / .sh) untuk menyalin file JPG & RAW terpilih ke folder SELECTED."""
+    safe_title = _safe_shell(gallery_title)
     lines = [
         "#!/bin/bash",
         'cd "$(dirname "$0")"',
         'echo "======================================================"',
-        f'echo " FOTONA - Sortir File Master ({gallery_title})"',
+        f'echo " FOTONA - Sortir File Master ({safe_title})"',
         f'echo " Total file terpilih: {len(filenames)}"',
         'echo "======================================================"',
         'mkdir -p "SELECTED"',
@@ -70,7 +83,9 @@ def build_unix_command_script(gallery_title: str, filenames: list[str]) -> str:
         "",
     ]
     for fname in filenames:
-        stem = _stem(fname).replace('"', "").replace("'", "")
+        stem = _safe_shell(_stem(fname))
+        if not stem:
+            continue
         lines.append(f'while IFS= read -r -d "" f; do')
         lines.append('  cp -f "$f" "SELECTED/"')
         lines.append('  echo "[OK] $(basename "$f")"')

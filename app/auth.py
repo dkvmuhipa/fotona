@@ -5,7 +5,7 @@ from fastapi import Request, Response
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
-from app.config import SECRET_KEY, SESSION_COOKIE_NAME, SESSION_MAX_AGE
+from app.config import COOKIE_SECURE, SECRET_KEY, SESSION_COOKIE_NAME, SESSION_MAX_AGE
 from app.models import User
 
 serializer = URLSafeTimedSerializer(SECRET_KEY, salt="fotona-auth-session")
@@ -36,7 +36,7 @@ def create_session_cookie(response: Response, user_id: int) -> None:
         max_age=SESSION_MAX_AGE,
         httponly=True,
         samesite="lax",
-        secure=False,  # Set True saat deploy di HTTPS
+        secure=COOKIE_SECURE,
     )
 
 

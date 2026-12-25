@@ -1,6 +1,7 @@
-import json
+import hmac
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -9,9 +10,9 @@ from urllib.parse import quote
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from itsdangerous import URLSafeTimedSerializer
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import (
@@ -21,7 +22,7 @@ from app.auth import (
     hash_password,
     verify_password,
 )
-from app.config import APP_DIR, APP_NAME, GOOGLE_DRIVE_API_KEY, SECRET_KEY
+from app.config import APP_DIR, APP_NAME, COOKIE_SECURE, DEMO_MODE, GOOGLE_DRIVE_API_KEY, SECRET_KEY
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import Gallery, Order, OrderItem, Photo, Selection, User, utcnow
 from app.seed import seed_demo_data
@@ -37,10 +38,14 @@ from app.services.sorter import (
     build_unix_command_script,
     build_windows_bat_script,
 )
-from app.services.watermark import ensure_demo_images, get_cached_preview
+from app.services.watermark import clear_photo_cache, ensure_demo_images, get_cached_preview
 
 pin_serializer = URLSafeTimedSerializer(SECRET_KEY, salt="fotona-gallery-pin")
 EVENT_CATEGORIES = ["Wisuda", "Lari & Sport", "Konser", "Festival", "Komunitas", "Wedding"]
+# shortcut: rate limit PIN di memori per proses; pindah ke Redis saat multi-worker.
+_PIN_FAILURES: dict[tuple[str, str], list[float]] = {}
+_PIN_MAX_ATTEMPTS = 5
+_PIN_WINDOW_SEC = 300
 
 
 @asynccontextmanager
@@ -93,8 +98,17 @@ def make_unique_slug(db: Session, desired: str) -> str:
     return candidate
 
 
-def _require_user(request: Request, db: Session) -> User | None:
-    return get_current_user(request, db)
+def _is_expired(gallery: Gallery) -> bool:
+    now = utcnow()
+    expires_at = gallery.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=now.tzinfo)
+    return expires_at < now and not gallery.is_public_demo
+
+
+def _safe_header_filename(name: str) -> str:
+    cleaned = re.sub(r'["\r\n;\\]', "_", name or "file")
+    return cleaned[:180] or "file"
 
 
 def _has_pin_access(request: Request, gallery: Gallery) -> bool:
@@ -105,8 +119,9 @@ def _has_pin_access(request: Request, gallery: Gallery) -> bool:
         return False
     try:
         data = pin_serializer.loads(token, max_age=60 * 60 * 24 * 3)
-        return data.get("gid") == gallery.id and data.get("pin") == gallery.pin_code
-    except Exception:
+        stored_pin = str(data.get("pin") or "")
+        return data.get("gid") == gallery.id and hmac.compare_digest(stored_pin, gallery.pin_code)
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
         return False
 
 
@@ -198,25 +213,23 @@ def explore_events(
     user = get_current_user(request, db)
     stmt = (
         select(Gallery)
+        .join(User, Gallery.user_id == User.id)
         .where(Gallery.visibility == "public")
         .options(selectinload(Gallery.owner), selectinload(Gallery.photos))
-        .order_by(Gallery.created_at.desc())
     )
-    events = list(db.scalars(stmt))
-
     if category and category != "ALL":
-        events = [e for e in events if e.event_category.lower() == category.lower()]
-
+        stmt = stmt.where(func.lower(Gallery.event_category) == category.lower())
     if q.strip():
-        needle = q.strip().lower()
-        events = [
-            e
-            for e in events
-            if needle in e.title.lower()
-            or needle in (e.event_city or "").lower()
-            or needle in (e.event_category or "").lower()
-            or needle in (e.owner.studio_name or "").lower()
-        ]
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Gallery.title.ilike(pattern),
+                Gallery.event_city.ilike(pattern),
+                Gallery.event_category.ilike(pattern),
+                User.studio_name.ilike(pattern),
+            )
+        )
+    events = list(db.scalars(stmt.order_by(Gallery.created_at.desc())))
 
     return templates.TemplateResponse(
         request,
@@ -328,7 +341,7 @@ def logout():
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None = None):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
 
@@ -346,6 +359,7 @@ def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None =
     )
     gallery_ids = [g.id for g in galleries]
     recent_orders = []
+    total_revenue = 0
     if gallery_ids:
         recent_orders = list(
             db.scalars(
@@ -356,10 +370,17 @@ def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None =
                 .limit(20)
             )
         )
+        total_revenue = (
+            db.scalar(
+                select(func.coalesce(func.sum(Order.total_amount), 0)).where(
+                    Order.gallery_id.in_(gallery_ids), Order.status == "paid"
+                )
+            )
+            or 0
+        )
 
     total_photos = sum(len(g.photos) for g in galleries)
     total_selected = sum(len(g.selections) for g in galleries)
-    total_revenue = sum(o.total_amount for o in recent_orders if o.status == "paid")
 
     return templates.TemplateResponse(
         request,
@@ -379,7 +400,7 @@ def dashboard(request: Request, db: Session = Depends(get_db), msg: str | None =
 
 @app.post("/dashboard/orders/{order_id}/mark-paid")
 def mark_order_paid(request: Request, order_id: int, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     order = db.scalar(
@@ -400,7 +421,7 @@ def update_profile(
     default_watermark: str = Form(...),
     db: Session = Depends(get_db),
 ):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     user.studio_name = studio_name.strip() or user.studio_name
@@ -411,7 +432,7 @@ def update_profile(
 
 @app.get("/dashboard/new", response_class=HTMLResponse)
 def new_gallery_form(request: Request, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(
@@ -452,7 +473,7 @@ async def create_gallery(
     theme: str = Form("editorial"),
     db: Session = Depends(get_db),
 ):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
 
@@ -464,51 +485,37 @@ async def create_gallery(
 
     photos_payload: list[dict] = []
     folder_id: str | None = None
+    form_error: str | None = None
 
     if source_type == "drive":
         folder_id = extract_drive_folder_id(drive_url)
         if not folder_id:
-            return templates.TemplateResponse(
-                request,
-                "gallery_new.html",
-                {
-                    "user": user,
-                    "error": "Link folder Google Drive tidak valid. Pastikan formatnya mengandung '/folders/ID_FOLDER'.",
-                    "has_drive_key": bool(GOOGLE_DRIVE_API_KEY),
-                    "categories": EVENT_CATEGORIES,
-                },
-                status_code=400,
-            )
-        try:
-            photos_payload = await list_drive_folder_recursive(
-                folder_id, api_key=drive_api_key_override.strip() or None
-            )
-        except Exception as exc:
-            return templates.TemplateResponse(
-                request,
-                "gallery_new.html",
-                {
-                    "user": user,
-                    "error": str(exc),
-                    "has_drive_key": bool(GOOGLE_DRIVE_API_KEY),
-                    "categories": EVENT_CATEGORIES,
-                },
-                status_code=400,
-            )
-        if not photos_payload:
-            return templates.TemplateResponse(
-                request,
-                "gallery_new.html",
-                {
-                    "user": user,
-                    "error": "Tidak ada file foto/RAW yang ditemukan di folder Google Drive tersebut.",
-                    "has_drive_key": bool(GOOGLE_DRIVE_API_KEY),
-                    "categories": EVENT_CATEGORIES,
-                },
-                status_code=400,
-            )
+            form_error = "Link folder Google Drive tidak valid. Pastikan formatnya mengandung '/folders/ID_FOLDER'."
+        else:
+            try:
+                photos_payload = await list_drive_folder_recursive(
+                    folder_id, api_key=drive_api_key_override.strip() or None
+                )
+            except Exception as exc:
+                form_error = str(exc)
+            else:
+                if not photos_payload:
+                    form_error = "Tidak ada file foto/RAW yang ditemukan di folder Google Drive tersebut."
     else:
         photos_payload = ensure_demo_images()
+
+    if form_error:
+        return templates.TemplateResponse(
+            request,
+            "gallery_new.html",
+            {
+                "user": user,
+                "error": form_error,
+                "has_drive_key": bool(GOOGLE_DRIVE_API_KEY),
+                "categories": EVENT_CATEGORIES,
+            },
+            status_code=400,
+        )
 
     gallery = Gallery(
         user_id=user.id,
@@ -558,7 +565,7 @@ async def create_gallery(
 
 @app.get("/dashboard/galleries/{gallery_id}", response_class=HTMLResponse)
 def manage_gallery(request: Request, gallery_id: int, db: Session = Depends(get_db), msg: str | None = None):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
 
@@ -597,7 +604,7 @@ def manage_gallery(request: Request, gallery_id: int, db: Session = Depends(get_
 
 @app.post("/dashboard/galleries/{gallery_id}/toggle-lock")
 def toggle_lock_gallery(request: Request, gallery_id: int, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     gallery = db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.user_id == user.id))
@@ -620,7 +627,7 @@ def update_gallery_settings(
     max_select: int = Form(10),
     db: Session = Depends(get_db),
 ):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
     gallery = db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.user_id == user.id))
@@ -639,14 +646,20 @@ def update_gallery_settings(
 
 @app.post("/dashboard/galleries/{gallery_id}/delete")
 def delete_gallery(request: Request, gallery_id: int, db: Session = Depends(get_db)):
-    user = _require_user(request, db)
+    user = get_current_user(request, db)
     if not user:
         return RedirectResponse("/login", status_code=303)
-    gallery = db.scalar(select(Gallery).where(Gallery.id == gallery_id, Gallery.user_id == user.id))
+    gallery = db.scalar(
+        select(Gallery)
+        .where(Gallery.id == gallery_id, Gallery.user_id == user.id)
+        .options(selectinload(Gallery.photos))
+    )
     if not gallery:
         raise HTTPException(status_code=404)
+    photo_ids = [p.id for p in gallery.photos]
     db.delete(gallery)
     db.commit()
+    clear_photo_cache(photo_ids)
     return RedirectResponse("/dashboard?msg=Galeri+telah+dihapus.", status_code=303)
 
 
@@ -667,11 +680,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
     if not gallery:
         raise HTTPException(status_code=404, detail="Galeri tidak ditemukan.")
 
-    now = utcnow()
-    expires_at = gallery.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=now.tzinfo)
-    is_expired = expires_at < now and not gallery.is_public_demo
+    is_expired = _is_expired(gallery)
 
     subfolders = sorted({p.subfolder for p in gallery.photos})
     photos_data = [
@@ -697,7 +706,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
             {
                 "gallery": gallery,
                 "is_expired": is_expired,
-                "photos_json": json.dumps(photos_data, ensure_ascii=False),
+                "photos_data": photos_data,
                 "subfolders": subfolders,
             },
         )
@@ -711,7 +720,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
                 "needs_pin": True,
                 "pin_error": None,
                 "is_expired": is_expired,
-                "photos_json": "[]",
+                "photos_data": [],
                 "subfolders": [],
                 "origin": str(request.base_url).rstrip("/"),
             },
@@ -725,7 +734,7 @@ def client_gallery_page(request: Request, slug: str, db: Session = Depends(get_d
             "needs_pin": False,
             "pin_error": None,
             "is_expired": is_expired,
-            "photos_json": json.dumps(photos_data, ensure_ascii=False),
+            "photos_data": photos_data,
             "subfolders": subfolders,
             "origin": str(request.base_url).rstrip("/"),
         },
@@ -743,7 +752,46 @@ def verify_gallery_pin(
     if not gallery:
         raise HTTPException(status_code=404)
 
-    if gallery.pin_code and pin.strip() != gallery.pin_code:
+    if _is_expired(gallery):
+        return templates.TemplateResponse(
+            request,
+            "client_gallery.html",
+            {
+                "gallery": gallery,
+                "needs_pin": True,
+                "pin_error": "Masa aktif galeri ini sudah berakhir.",
+                "is_expired": True,
+                "photos_data": [],
+                "subfolders": [],
+                "origin": str(request.base_url).rstrip("/"),
+            },
+            status_code=403,
+        )
+
+    client_ip = request.client.host if request.client else "unknown"
+    fail_key = (client_ip, slug)
+    now_ts = time.monotonic()
+    recent_fails = [t for t in _PIN_FAILURES.get(fail_key, []) if now_ts - t < _PIN_WINDOW_SEC]
+    if len(recent_fails) >= _PIN_MAX_ATTEMPTS:
+        _PIN_FAILURES[fail_key] = recent_fails
+        return templates.TemplateResponse(
+            request,
+            "client_gallery.html",
+            {
+                "gallery": gallery,
+                "needs_pin": True,
+                "pin_error": "Terlalu banyak percobaan PIN salah. Tunggu beberapa menit lalu coba lagi.",
+                "is_expired": False,
+                "photos_data": [],
+                "subfolders": [],
+                "origin": str(request.base_url).rstrip("/"),
+            },
+            status_code=429,
+        )
+
+    if gallery.pin_code and not hmac.compare_digest(pin.strip(), gallery.pin_code):
+        recent_fails.append(now_ts)
+        _PIN_FAILURES[fail_key] = recent_fails
         return templates.TemplateResponse(
             request,
             "client_gallery.html",
@@ -752,13 +800,14 @@ def verify_gallery_pin(
                 "needs_pin": True,
                 "pin_error": "PIN yang kamu masukkan salah. Coba cek kembali pesan WhatsApp dari fotografer.",
                 "is_expired": False,
-                "photos_json": "[]",
+                "photos_data": [],
                 "subfolders": [],
                 "origin": str(request.base_url).rstrip("/"),
             },
             status_code=400,
         )
 
+    _PIN_FAILURES.pop(fail_key, None)
     resp = RedirectResponse(f"/g/{slug}", status_code=303)
     token = pin_serializer.dumps({"gid": gallery.id, "pin": gallery.pin_code})
     resp.set_cookie(
@@ -767,6 +816,7 @@ def verify_gallery_pin(
         max_age=60 * 60 * 24 * 3,
         httponly=True,
         samesite="lax",
+        secure=COOKIE_SECURE,
     )
     return resp
 
@@ -865,6 +915,8 @@ def checkout_public_event(
     )
     if not gallery:
         raise HTTPException(status_code=404, detail="Event publik tidak ditemukan.")
+    if _is_expired(gallery):
+        raise HTTPException(status_code=403, detail="Masa aktif event ini sudah berakhir.")
 
     buyer_name = payload.buyer_name.strip()
     buyer_wa = payload.buyer_whatsapp.strip()
@@ -939,9 +991,16 @@ def order_detail_page(request: Request, order_code: str, db: Session = Depends(g
 
 @app.post("/order/{order_code}/simulate-pay")
 def simulate_order_payment(order_code: str, db: Session = Depends(get_db)):
-    order = db.scalar(select(Order).where(Order.order_code == order_code))
+    order = db.scalar(
+        select(Order).where(Order.order_code == order_code).options(selectinload(Order.gallery))
+    )
     if not order:
         raise HTTPException(status_code=404)
+    if not (DEMO_MODE or order.gallery.is_public_demo):
+        raise HTTPException(
+            status_code=403,
+            detail="Simulasi pembayaran hanya tersedia untuk galeri demo.",
+        )
     order.status = "paid"
     order.paid_at = utcnow()
     db.commit()
@@ -977,6 +1036,7 @@ def download_purchased_photo(order_code: str, photo_id: int, db: Session = Depen
 
 @app.get("/media/preview/{photo_id}")
 def serve_watermarked_preview(
+    request: Request,
     photo_id: int,
     size: str = Query("grid"),
     db: Session = Depends(get_db),
@@ -988,6 +1048,14 @@ def serve_watermarked_preview(
         raise HTTPException(status_code=404, detail="Foto tidak ditemukan.")
 
     gallery = photo.gallery
+    current_user = get_current_user(request, db)
+    is_owner = current_user is not None and current_user.id == gallery.user_id
+    if not is_owner:
+        if _is_expired(gallery):
+            raise HTTPException(status_code=403, detail="Masa aktif galeri telah berakhir.")
+        if not _has_pin_access(request, gallery):
+            raise HTTPException(status_code=403, detail="Akses PIN diperlukan untuk melihat foto ini.")
+
     max_width = 1400 if size == "full" else 760
 
     def _load_source() -> bytes:
@@ -1012,18 +1080,20 @@ def serve_watermarked_preview(
             watermark_text=gallery.watermark_text,
             watermark_style=gallery.watermark_style,
             max_width=max_width,
+            photo_id=photo.id,
         )
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal memproses preview: {exc}")
 
+    safe_name = _safe_header_filename(photo.filename)
     return Response(
         content=rendered,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": "public, max-age=3600",
-            "Content-Disposition": f'inline; filename="preview-{photo.filename}"',
+            "Cache-Control": "private, max-age=3600" if gallery.visibility != "public" else "public, max-age=3600",
+            "Content-Disposition": f'inline; filename="preview-{safe_name}"',
         },
     )
 
@@ -1078,7 +1148,7 @@ def download_bat_script(editor_token: str, db: Session = Depends(get_db)):
     return Response(
         content=script.encode("utf-8"),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="fotona-sortir-{gallery.slug}.bat"'},
+        headers={"Content-Disposition": f'attachment; filename="fotona-sortir-{_safe_header_filename(gallery.slug)}.bat"'},
     )
 
 
@@ -1096,7 +1166,7 @@ def download_unix_script(editor_token: str, db: Session = Depends(get_db)):
     return Response(
         content=script.encode("utf-8"),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="fotona-sortir-{gallery.slug}.command"'},
+        headers={"Content-Disposition": f'attachment; filename="fotona-sortir-{_safe_header_filename(gallery.slug)}.command"'},
     )
 
 
